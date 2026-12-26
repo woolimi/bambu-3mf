@@ -53,6 +53,7 @@
   `templates/bambu3mf.py` 의 `OBJECT_KEYS`). `initial_layer_speed`·`print_sequence`·`enable_prime_tower`·`curr_bed_type`
   같은 전역 key 를 개체에 적으면 GUI·slicer 가 조용히 무시한다.
 - 부품(part) 단위 metadata 는 region key 만 먹는다. 여러 부품으로 된 개체는 개체 단위에 적는다.
+- 여러 부품으로 된 개체의 filament 는 부품 단위 `extruder` 에서 읽는다. 개체 단위 `extruder` 는 없거나 첫 부품과 다를 수 있다.
 - `mesh_stat` 의 `face_count` 가 넣은 삼각형 수와 다르거나 repair 칸이 0 이 아니면 studio 가 mesh 를 고친 것이다.
 
 ## CLI
@@ -145,6 +146,7 @@ hotend 변형: P2S profile 은 hotend 종류(Direct Drive Standard / High Flow /
 | CLI slice 시간이 실제의 2.5배, 무게 0 g | 평탄화하지 않은 profile 로 export | 평탄화 |
 | 이름으로 고른 preset 이 기종에 안 맞음 | `@BBL …` 꼬리가 기종과 다름, filament 파일이 `P1P/` 같은 하위 폴더에 있음, 파일 이름의 `/` 가 빈칸 | profile 의 `name` 으로 찾고 `compatible_printers` 로 거른다 |
 | P2S 프로젝트가 Cool Plate | `curr_bed_type` 기본값 | 지정 |
+| export 가 235 로 끝나고 `arrange failed: ap.name p<plate>_<부품>_…` 이 남음 | assemble list 의 plate 에 부품이 다 들어가지 않음 | 부품을 다른 plate 로 옮기거나 `plan()` 의 `fill` 을 낮춘다 |
 | 부품이 plate 를 넘쳐 새 plate 로 감 | CLI 기본 bed 200 mm(평탄화하지 않은 machine) 또는 arranger 의 남은 부품 처리 | 평탄화한 machine 은 256×256 이 들어간다. plate 별 배치는 assemble list |
 | filament 2개 plate 가 "gcode unprintable error_code 4" | 고정 배치 plate 의 prime tower 가 bed 밖(기본 165, 250) | `wipe_tower_x/y` 지정(`Plate.tower`) |
 | `Invalid T command (T65535)` 로그 | P2S end G-code 의 `T65535`(정상) | 무시. 실패 원인은 다른 줄 |

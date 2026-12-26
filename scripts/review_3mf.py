@@ -96,20 +96,24 @@ def shapes(z: zipfile.ZipFile) -> dict[str, dict]:
 
 
 def objects(ms: str) -> list[dict]:
-    """model_settings' objects: name, filament, own settings, and each part's own settings and mesh repairs."""
+    """model_settings' objects: name, filament (its first part's), own settings, and each part's filament,
+    settings and mesh repairs."""
     out = []
     for m in re.finditer(r'<object id="(\d+)">(.*?)</object>', ms, re.S):
         body = m.group(2)
         own = dict(re.findall(r'<metadata key="(\w+)" value="([^"]*)"/>', body.split("<part", 1)[0]))
+        filament = own.pop("extruder", "1")
         parts = []
         for pm in re.finditer(r'<part id="\d+" subtype="(\w+)"[^>]*>(.*?)</part>', body, re.S):
             md = dict(re.findall(r'<metadata key="(\w+)" value="([^"]*)"/>', pm.group(2)))
             stat = re.search(r'<mesh_stat face_count="(\d+)" edges_fixed="(\d+)" degenerate_facets="(\d+)" '
                              r'facets_removed="(\d+)" facets_reversed="(\d+)" backwards_edges="(\d+)"/>', pm.group(2))
             parts.append({"subtype": pm.group(1), "name": md.get("name", "?"),
+                          "filament": md.get("extruder", filament),
                           "keys": {k: v for k, v in md.items() if k not in PART_META},
                           "repairs": [int(x) for x in stat.groups()[1:]] if stat else []})
-        out.append({"id": m.group(1), "name": own.pop("name", "?"), "filament": own.pop("extruder", "1"),
+        out.append({"id": m.group(1), "name": own.pop("name", "?"),
+                    "filament": parts[0]["filament"] if parts else filament,
                     "keys": own, "parts": parts})
     return out
 

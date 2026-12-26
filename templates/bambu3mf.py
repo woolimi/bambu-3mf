@@ -13,20 +13,26 @@ broken, and drops triangles of no area), every object's own settings at the obje
 to the plate, the plate one the printer takes. Then the project is sliced plate by plate, and a plate that cannot print stops the build.
 
     from bambu3mf import Filament, Part, Plate, Project, Studio, build
+
+For many parts, `plan` makes the plates from the parts and how many of each are needed (`Item`), `fit_test` picks
+the ones to print first, `stock` counts the spools to buy, and `verify` reads a written file back for its parts.
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import zipfile
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 
 import numpy as np
 
@@ -94,6 +100,8 @@ NOZZLE_KIND = "Standard"
 PROFILE_META = ("name", "type", "from", "instantiation", "inherits", "include")
 STL_RECORD = np.dtype([("normal", "<f4", 3), ("tri", "<f4", (3, 3)), ("attr", "<u2")])
 DOWN = np.array([0.0, 0.0, -1.0])
+# what holds a slender part to the bed
+BRIM = {"brim_type": "outer_only", "brim_width": "6", "brim_object_gap": "0"}
 
 
 @dataclass(frozen=True)
@@ -112,9 +120,9 @@ class Filament:
     colour: str = "#FFFFFF"
     #: the nozzle this filament runs through. On a printer of two extruders (H2D, H2D Pro, X2D, H2C) "left" or
     #: "right"; on one that changes nozzles (H2C, H3C, P3C) also the studio's own number of the nozzle, from 0 -
-    #: on the H2C 0 is the left one and 1 to 6 the right extruder's, on the H3C its Standard nozzles count alone. The
-    #: number picks the extruder, and within one only says which filaments share a nozzle. Give every filament one, all in the same
-    #: way, or none and let the studio share them out to purge least
+    #: on the H2C 0 is the left one and 1 to 6 the right extruder's, on the H3C its Standard nozzles count
+    #: alone. The number picks the extruder, and within one only says which filaments share a nozzle. Give every
+    #: filament one, all in the same way, or none and let the studio share them out to purge least
     nozzle: str | int = ""
 
 
@@ -140,6 +148,19 @@ class Part:
     #: what the part does - what it carries, how it is loaded, what mates with it, where it works - the reason
     #: for its material and settings; printed with the build's report
     role: str = ""
+
+    @property
+    def label(self) -> str:
+        return self.name or self.stl.stem
+
+
+@dataclass(frozen=True)
+class Item:
+    """A part and how many of it are needed, for `plan` to put on plates."""
+    part: Part
+    count: int = 1
+    #: items of two groups never share a plate; the group stands in its plates' names
+    group: str = ""
 
 
 @dataclass
@@ -173,6 +194,22 @@ class Sliced:
     metres: dict[int, float]
     #: the nozzle each filament runs through, by filament number, in the studio's numbers from 0
     nozzles: dict[int, int] = field(default_factory=dict)
+    #: grams of each filament the plate uses, by filament number
+    weights: dict[int, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Stock:
+    """What a build takes of one filament, in grams."""
+    filament: Filament
+    plates: int
+    #: as sliced: parts, support and brim
+    sliced: float
+    #: with the purge that starts each plate
+    used: float
+    #: with the spare share
+    buy: float
+    spools: int
 
 
 @lru_cache(maxsize=None)
@@ -222,13 +259,19 @@ def preset(studio: Studio, kind: str, name: str, printer: str) -> str:
     raise SystemExit(f"no {kind} preset called {name!r} fits {printer}; it takes: {', '.join(others)}")
 
 
+def machine_of(studio: Studio, printer: str) -> dict:
+    """A printer's machine profile, flattened; a name the studio does not have stops with those it has."""
+    known = printers(studio)
+    if printer not in known:
+        near = [n for n in known if printer.lower() in n.lower()]
+        raise SystemExit(f"no printer {printer!r}; the studio has: {', '.join(near or known)}")
+    return flattened(studio, "machine", printer)
+
+
 def resolved(project: Project, studio: Studio) -> Project:
     """The project with its process and filaments named as the studio's own presets for its printer."""
-    known = printers(studio)
-    if project.printer not in known:
-        near = [n for n in known if project.printer.lower() in n.lower()]
-        raise SystemExit(f"no printer {project.printer!r}; the studio has: {', '.join(near or known)}")
-    process = project.base_process or flattened(studio, "machine", project.printer)["default_print_profile"]
+    machine = machine_of(studio, project.printer)
+    process = project.base_process or machine["default_print_profile"]
     return replace(project, base_process=preset(studio, "process", process, project.printer),
                    filaments=[replace(f, profile=preset(studio, "filament", f.profile, project.printer))
                               for f in project.filaments])
@@ -323,6 +366,11 @@ def nozzle_kinds(machine: dict) -> list[list[str]]:
     if len(counts) == 1 and len(kinds) == counts[0]:
         return [kinds]
     return [[(kinds + kinds[-1:] * i)[i]] * c for i, c in enumerate(counts)]
+
+
+def numbered_nozzles(kinds: list[list[str]]) -> list[int]:
+    """The extruder each nozzle is on, by the nozzle's number."""
+    return [i for i, own in enumerate(kinds, start=1) for _ in range(own.count(NOZZLE_KIND))]
 
 
 def check_printer(project: Project, machine: dict, filaments: list[dict], refused: set[str]) -> None:
@@ -438,14 +486,14 @@ def with_parts(ms: str, sent: dict[str, tuple[Part, int]]) -> str:
             faces, *fixes = map(int, stat.groups()) if stat else (-1, 0)
             if faces != want or any(fixes):
                 wrong.append(f"{part.stl.name}: {want} triangles in, {faces} out, repairs {fixes}")
-            label = escape(part.name or part.stl.stem, {'"': "&quot;"})
+            label = escape(part.label, {'"': "&quot;"})
             return re.sub(r'(<metadata key="name" value=")[^"]*', lambda n: n.group(1) + label, text, count=1)
 
         body = re.sub(r'<part id="\d+" subtype="normal_part"[^>]*>.*?</part>', one_part, body, flags=re.S)
         if not parts:
             return m.group(0)
         first = parts[0]
-        label = escape(first.name or first.stl.stem, {'"': "&quot;"})
+        label = escape(first.label, {'"': "&quot;"})
         head = re.sub(r'(<metadata key="name" value=")[^"]*', lambda n: n.group(1) + label, head, count=1)
         own = dict(re.findall(r'^\s*<metadata key="(\w+)" value="([^"]*)"/>', body.split("<part", 1)[0], re.M))
         missing = {k: v for k, v in first.params.items() if own.get(k) != str(v)}
@@ -499,8 +547,7 @@ def with_settings(cfg: dict, project: Project, kinds: list[list[str]]) -> dict:
                                         for own in kinds]
     chosen = [f.nozzle for f in project.filaments]
     if any(c != "" for c in chosen):
-        # the extruder each nozzle is on, by the nozzle's number
-        on = [i for i, own in enumerate(kinds, start=1) for _ in range(own.count(NOZZLE_KIND))]
+        on = numbered_nozzles(kinds)
         numbered = isinstance(chosen[0], int)
         extruder = [on[c] if numbered else NOZZLES[c] for c in chosen]
         cfg["filament_map_mode"] = "Nozzle Manual" if numbered else "Manual"
@@ -554,6 +601,9 @@ def export(project: Project, studio: Studio, out: Path) -> int:
                             "--allow-multicolor-oneplate", "--allow-rotations",
                             "--export-3mf", raw.name, "--outputdir", str(work)], work)
         if done.returncode != 0 or not raw.is_file():
+            if full := re.search(r"arrange failed: ap\.name p(\d+)_", done.stdout + done.stderr):
+                raise SystemExit(f"plate {project.plates[int(full.group(1)) - 1].name!r} does not hold its parts: "
+                                 "move some to another plate, or give plan() a lower `fill`")
             raise SystemExit(f"Bambu Studio export failed ({done.returncode}):\n"
                              f"{done.stdout[-3000:]}\n{done.stderr[-2000:]}")
         # read it all before writing: the studio can still be touching the file it just wrote
@@ -614,9 +664,9 @@ def sliced(path: Path, studio: Studio) -> list[Sliced]:
         with zipfile.ZipFile(work / "sliced.3mf") as z:
             info = z.read("Metadata/slice_info.config").decode()
             cfg = json.loads(z.read("Metadata/project_settings.config"))
-            names = dict(re.findall(r'<metadata key="plater_id" value="(\d+)"/>\s*'
-                                    r'<metadata key="plater_name" value="([^"]*)"/>',
-                                    z.read("Metadata/model_settings.config").decode()))
+            names = {i: unescape(name, {"&quot;": '"'}) for i, name in re.findall(
+                r'<metadata key="plater_id" value="(\d+)"/>\s*<metadata key="plater_name" value="([^"]*)"/>',
+                z.read("Metadata/model_settings.config").decode())}
     printer = cfg.get("printer_settings_id")
     machine = flattened(studio, "machine", printer) if printer in presets(studio, "machine") else {}
     known = presets(studio, "filament")
@@ -629,8 +679,187 @@ def sliced(path: Path, studio: Studio) -> list[Sliced]:
         seconds = int(re.search(r'key="prediction" value="(\d+)"', body).group(1))
         grams = float(re.search(r'key="weight" value="([\d.]+)"', body).group(1))
         metres = {int(i): float(m) for i, m in re.findall(r'<filament id="(\d+)"[^>]*used_m="([\d.]+)"', body)}
-        out.append(Sliced(names.get(index, index), seconds / 60.0, grams, metres, filament_nozzles(body)))
+        weights = {int(i): float(g) for i, g in re.findall(r'<filament id="(\d+)"[^>]*used_g="([\d.]+)"', body)}
+        out.append(Sliced(names.get(index, index), seconds / 60.0, grams, metres, filament_nozzles(body),
+                          weights))
     return out
+
+
+def reach(machine: dict, nozzle: str | int = "") -> tuple[float, float, float]:
+    """The width, depth and height a printer prints in, mm: of the extruder `nozzle` (Filament.nozzle) names, or
+    the smallest of any of its extruders."""
+    areas = [a.split(",") for a in machine.get("extruder_printable_area") or []] or [machine["printable_area"]]
+    sides = [np.ptp([[float(v) for v in corner.split("x")] for corner in area], axis=0) for area in areas]
+    heights = machine.get("extruder_printable_height") or [machine["printable_height"]]
+    on = dict(enumerate(numbered_nozzles(nozzle_kinds(machine)))) | NOZZLES
+    if 0 < on.get(nozzle, 0) <= min(len(sides), len(heights)):
+        sides, heights = [sides[on[nozzle] - 1]], [heights[on[nozzle] - 1]]
+    return (*(float(v) for v in np.min(sides, axis=0)), min(float(h) for h in heights))
+
+
+def stance(part: Part) -> tuple[np.ndarray, float]:
+    """A part's size as it stands on the bed, mm, and the area that touches the bed, mm2."""
+    tris = laid(part)
+    pts = tris.reshape(-1, 3)
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    low = tris[:, :, 2].max(1) < pts[:, 2].min() + 0.05
+    return np.ptp(pts, axis=0), float(np.linalg.norm(n[low], axis=1).sum() / 2)
+
+
+def fit_test(items: Iterable[Item], names: Iterable[str], filament: int = 1, group: str = "fit test") -> list[Item]:
+    """One copy of each named part in one filament, as a group of its own: the small parts that prove the bearings,
+    pins, screws and inserts before the rest is printed. Put them before the items they come from, or build them as
+    a project of their own; what they show goes into `plan` as `holes` and `outlines`."""
+    known = {i.part.label: i.part for i in items}
+    names = list(names)
+    if unknown := [n for n in names if n not in known]:
+        raise SystemExit(f"fit test: no part called {', '.join(unknown)}")
+    return [Item(replace(known[n], filament=filament), group=group) for n in names]
+
+
+def plan(items: Iterable[Item], filaments: list[Filament], studio: Studio, *, process: dict[str, str] | None = None,
+         base_process: str = "", printer: str = Project.printer, bed_type: str = Project.bed_type,
+         holes: dict[str, float] | None = None, outlines: dict[str, float] | None = None, fill: float = 0.42,
+         margin: float = 8.0, alone: float = 120.0, slender: float = 2.9) -> Project:
+    """The project that prints every item in its count, on plates of one group and one filament each.
+
+    A plate is filled, the tallest parts first, until the rectangles round its parts, each `margin` mm larger, take
+    the share `fill` of the bed: a failed plate then loses less, and the studio's arranger finds room. A part taller
+    than `alone` mm gets a plate of its own, since the arranger does not see how far its support spreads. One taller
+    than `slender` times the side of a square as large as what touches the bed gets a brim (BRIM), unless the part or
+    `process` sets a `brim_type`; a width or gap they set is kept.
+
+    `holes` and `outlines` are what a fit test showed, in mm by part name, for every copy of the part: how far to
+    move the walls of its upright holes outward, and its outline outward; below zero the other way. A name
+    that is none of the items' is warned of, so projects of one build can share the tables.
+    """
+    items = list(items)
+    holes, outlines = holes or {}, outlines or {}
+    parts: dict[str, Part] = {}
+    for i in items:
+        p = i.part
+        if i.count < 1:
+            raise SystemExit(f"{p.label}: a count of {i.count}")
+        if not 1 <= p.filament <= len(filaments):
+            raise SystemExit(f"{p.label}: filament {p.filament}, but the project has {len(filaments)}")
+        if p.together or p.at is not None:
+            raise SystemExit(f"{p.label}: plan() places loose parts; put one with `together` or `at` on a Plate by hand")
+        same = parts.setdefault(p.label, p)
+        if (same.stl, same.down, same.turn) != (p.stl, p.down, p.turn):
+            raise SystemExit(f"two parts are called {p.label}: name them apart")
+    if unknown := sorted((holes.keys() | outlines.keys()) - parts.keys()):
+        print(f"warning: holes or outlines for no part here: {', '.join(unknown)}", file=sys.stderr)
+    machine = machine_of(studio, printer)
+    process = process or {}
+    stances = {name: stance(p) for name, p in parts.items()}
+
+    def settled(p: Part) -> Part:
+        size, floor = stances[p.label]
+        params = dict(p.params)
+        if "brim_type" not in process | params and size[2] > slender * math.sqrt(max(floor, 1.0)):
+            params = {k: v for k, v in BRIM.items() if k not in process} | params
+        for key, moves in (("xy_hole_compensation", holes), ("xy_contour_compensation", outlines)):
+            if p.label in moves:
+                params[key] = f"{moves[p.label]:g}"
+        return replace(p, params=params)
+
+    groups: dict[tuple[str, int], list[Part]] = {}
+    for i in items:
+        groups.setdefault((i.group, i.part.filament), []).extend([settled(i.part)] * i.count)
+    plates = []
+    for (group, filament), members in groups.items():
+        width, depth, height = reach(machine, filaments[filament - 1].nozzle)
+        room = fill * width * depth
+        filled: list[tuple[float, list[Part]]] = []
+        for p in sorted(members, key=lambda p: -stances[p.label][0][2]):
+            x, y, z = stances[p.label][0]
+            if z > height or min(x, y) > min(width, depth) or max(x, y) > max(width, depth):
+                raise SystemExit(f"{p.label} is {x:.1f} x {y:.1f} x {z:.1f} mm; {printer} prints "
+                                 f"{width:g} x {depth:g} x {height:g}")
+            area = room if z > alone else (x + margin) * (y + margin)
+            for k, (taken, on) in enumerate(filled):
+                if taken + area <= room:
+                    filled[k] = (taken + area, [*on, p])
+                    break
+            else:
+                filled.append((area, [p]))
+        material = filaments[filament - 1].profile.split(" @")[0]
+        for _, on in filled:
+            plates.append(Plate(" ".join(filter(None, [str(len(plates) + 1), group, f"f{filament}", material])), on))
+    return Project(plates, filaments, process, base_process, printer, bed_type)
+
+
+def stock(*built: tuple[Project, list[Sliced]], start: float = 2.0, spare: float = 1.25,
+          spool: float = 1000.0) -> list[Stock]:
+    """The spools to buy for projects and their slices, filament by filament.
+
+    `start` is the grams a plate loses to loading and its first purge, which the studio's weight leaves out (an
+    estimate). `spare` multiplies the whole for prints that fail or are made again. `spool` is a spool's grams.
+    """
+    grams: Counter = Counter()
+    plates: Counter = Counter()
+    for project, slices in built:
+        for s in slices:
+            for number, g in s.weights.items():
+                f = project.filaments[number - 1]
+                f = Filament(f.profile.split(" @")[0], f.colour.upper())
+                grams[f] += g
+                plates[f] += 1
+    out = []
+    for f, g in grams.items():
+        used = g + start * plates[f]
+        out.append(Stock(f, plates[f], g, used, used * spare, math.ceil(used * spare / spool)))
+    return out
+
+
+def report_stock(stocks: list[Stock]) -> None:
+    """The lines that say what to buy."""
+    for s in stocks:
+        print(f"{s.filament.profile} {s.filament.colour}: {s.plates} plate(s), {s.sliced:.0f} g sliced, {s.used:.0f} g "
+              f"with starts, {s.buy:.0f} g with spare: {s.spools} spool(s)")
+    print(f"to buy: {sum(s.spools for s in stocks)} spool(s)")
+
+
+def printed(path: Path) -> list[tuple[str, list[tuple[str, int]]]]:
+    """What a written .3mf prints: each plate's name, and the name and filament (its first part's) of every object on
+    it. An object counts only where the plate, the build list and its meshes are all there."""
+    with zipfile.ZipFile(path) as z:
+        files = set(z.namelist())
+        ms = z.read("Metadata/model_settings.config").decode()
+        model = z.read("3D/3dmodel.model").decode()
+    objects = {}
+    for number, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S):
+        # the object's own keys, then its first part's filament where that part has one: the studio's for the
+        # object need not be it
+        head, _, first = body.partition("<part")
+        own = dict(re.findall(r'<metadata key="(\w+)" value="([^"]*)"/>', head))
+        own |= re.findall(r'<metadata key="(extruder)" value="([^"]*)"/>', first.split("</part>", 1)[0])
+        objects[number] = unescape(own.get("name", "?"), {"&quot;": '"'}), int(own.get("extruder", 1))
+    whole = {number for number, body in re.findall(r'<object id="(\d+)"[^>]*>(.*?)</object>', model, re.S)
+             if all(p.lstrip("/") in files for p in re.findall(r'<component [^>]*p:path="([^"]*)"', body))}
+    placed = Counter(re.search(r'objectid="(\d+)"', item).group(1) for item in re.findall(r"<item [^>]*>", model)
+                     if 'printable="0"' not in item)
+    out = []
+    for body in re.findall(r"<plate>(.*?)</plate>", ms, re.S):
+        name = re.search(r'key="plater_name" value="([^"]*)"', body)
+        there = []
+        for number in re.findall(r'key="object_id" value="(\d+)"', body):
+            if number in objects and number in whole and placed[number] > 0:
+                placed[number] -= 1
+                there.append(objects[number])
+        out.append((unescape(name.group(1), {"&quot;": '"'}) if name else "", there))
+    return out
+
+
+def verify(path: Path, items: Iterable[Item]) -> list[str]:
+    """What a written .3mf lacks or has too many of against the items it was planned from: a line a part and
+    filament, none when every part is there in its count."""
+    have = Counter(o for _, there in printed(path) for o in there)
+    need: Counter = Counter()
+    for i in items:
+        need[i.part.label, i.part.filament] += i.count
+    return [f"{path.name}: {name} in filament {f}: {need[name, f]} needed, {have[name, f]} there"
+            for name, f in sorted(need | have) if need[name, f] != have[name, f]]
 
 
 def build(project: Project, studio: Studio, out: Path) -> list[Sliced]:
@@ -650,7 +879,10 @@ def report(out: Path, project: Project, plates: list[Sliced]) -> None:
     for p, plate in zip(plates, project.plates):
         used = ", ".join(f"f{i} {m:.1f} m" for i, m in sorted(p.metres.items()))
         print(f"  plate {p.plate}: {round(p.minutes) // 60} h {round(p.minutes) % 60:02d} min, {p.grams:.1f} g ({used})")
+        lines = Counter()
         for part in plate.parts:
             own = ", ".join(f"{k} {v}" for k, v in part.params.items())
-            print(f"    {part.name or part.stl.stem} (f{part.filament}){': ' + part.role if part.role else ''}"
-                  f"{' [' + own + ']' if own else ''}")
+            lines[f"{part.label} (f{part.filament}){': ' + part.role if part.role else ''}"
+                  f"{' [' + own + ']' if own else ''}"] += 1
+        for line, copies in lines.items():
+            print(f"    {f'{copies} x ' if copies > 1 else ''}{line}")

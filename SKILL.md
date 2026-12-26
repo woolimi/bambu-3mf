@@ -1,6 +1,6 @@
 ---
 name: bambu-3mf
-description: 코드로 만든 STL 부품을 Bambu Lab 프린터(기본 P2S, Bambu Studio 에 든 모든 기종·nozzle)로 바로 뽑을 수 있는 Bambu Studio 프로젝트(.3mf)로 만든다. 부품마다 역할·하중·맞물림·환경을 정리한 부품 카드에서 재질(PLA·PETG·TPU·ABS·CF), plate, process preset, 부품별 설정(벽·infill·support·brim), 출력 방향, plate 배치를 Bambu Studio 번들 profile·Bambu Lab Wiki 근거로 정하고, Studio CLI 로 평탄화한 system profile 을 넣어 export → mesh·설정 검사 → plate 별 slice(시간·무게)까지 한 번에 돌린다. "3MF 만들어줘", "출력 파일 만들어줘", "Bambu Studio 프로젝트로", "바로 뽑을 수 있게", "슬라이스 설정 넣어줘", "필라멘트 뭐로 뽑아", "PETG 로 바꿔", "벽 늘려줘", "출력 시간 얼마나 걸려", "이 3MF 검토해줘", "설정 맞는지 봐줘", make_3mf·build_bambu_project 스크립트를 새로 만들거나 고칠 때, 이미 만든 3MF 를 검토할 때(scripts/review_3mf.py) 쓴다. 형상 정리·설계 뷰어·조립 검사는 print-part-design 스킬.
+description: 코드로 만든 STL 부품을 Bambu Lab 프린터(기본 P2S, Bambu Studio 에 든 모든 기종·nozzle)로 바로 뽑을 수 있는 Bambu Studio 프로젝트(.3mf)로 만든다. 부품마다 역할·하중·맞물림·환경을 정리한 부품 카드에서 재질(PLA·PETG·TPU·ABS·CF), plate, process preset, 부품별 설정(벽·infill·support·brim), 출력 방향, plate 배치를 Bambu Studio 번들 profile·Bambu Lab Wiki 근거로 정하고, Studio CLI 로 평탄화한 system profile 을 넣어 export → mesh·설정 검사 → plate 별 slice(시간·무게)까지 한 번에 돌린다. "3MF 만들어줘", "출력 파일 만들어줘", "Bambu Studio 프로젝트로", "바로 뽑을 수 있게", "슬라이스 설정 넣어줘", "필라멘트 뭐로 뽑아", "PETG 로 바꿔", "벽 늘려줘", "출력 시간 얼마나 걸려", "부품 수십 개 plate 로 나눠줘", "spool 몇 개 사야 해", "이 3MF 검토해줘", "설정 맞는지 봐줘", make_3mf·build_bambu_project 스크립트를 새로 만들거나 고칠 때, 이미 만든 3MF 를 검토할 때(scripts/review_3mf.py) 쓴다. 형상 정리·설계 뷰어·조립 검사는 print-part-design 스킬.
 ---
 
 # bambu-3mf — Bambu Studio 출력 프로젝트 생성
@@ -13,7 +13,7 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 
 | 파일 | 역할 |
 |---|---|
-| `templates/bambu3mf.py` | 공용 모듈. `Project`·`Plate`·`Part`·`Filament`·`Studio` 를 받아 `build()` 가 export·검사·slice 를 한다. 리포 `scripts/` 에 복사해 쓴다 |
+| `templates/bambu3mf.py` | 공용 모듈. `Project`·`Plate`·`Part`·`Filament`·`Studio` 를 받아 `build()` 가 export·검사·slice 를 한다. 부품이 많으면 `plan()` 이 plate 를 나눈다. 리포 `scripts/` 에 복사해 쓴다 |
 | `templates/make_3mf.py` | 프로젝트별 정의 예시. `PROJECTS` 의 함수가 `Project` 를 돌려준다 |
 | `references/print-settings.md` | 재질별 P2S profile 값, 재질 고르기, plate, process 조정 방향, support, warping, 건조 |
 | `references/3mf-internals.md` | 3MF zip 구성, 설정 key, CLI 와 assemble list 형식, profile 평탄화, 함정 모음 |
@@ -84,7 +84,57 @@ Project(
 - printer 가 고른 plate 를 지원하지 않는다(machine model 의 `not_support_bed_type`)
 - printer 에 맞는 재질 preset 이 없다, 또는 그 기종에 없는 nozzle 을 적었다
 - filament 를 Standard 가 아닌 종류의 nozzle(TPU285, TPU High Flow)에서만 쓸 수 있다(H3C·P3C 의 2.85 mm TPU, H2D 0.4 의 TPU 85A). CLI 는 Standard nozzle 로만 slice 한다
+- 부품이 plate 에 다 들어가지 않는다
 - plate 를 slice 할 수 없다
+
+### 부품이 많은 프로젝트
+
+부품이 스무 개를 넘으면 `Plate` 를 손으로 적지 않고 부품과 필요한 수만 `Item` 으로 적는다. `plan()` 이 plate 를 나눠
+`Project` 로 돌려주고, `stock()` 이 사야 할 spool 수를 센다.
+
+```python
+WHITE, BLUE = 1, 2                                    # FILAMENTS 의 순서
+FILAMENTS = [Filament("Bambu PETG Basic", "#FFFFFF"), Filament("Bambu PLA Basic", "#2A66C8")]
+ITEMS = [Item(Part(stl("bracket"), WHITE, down=(0, 0, -1), params={"wall_loops": "4"}), 8),
+         Item(Part(stl("hub"), WHITE), 4),
+         Item(Part(stl("cover"), BLUE), 6)]
+HOLES = {}                                            # 끼워 맞춤 시험 뒤에 {"hub": 0.05} 처럼 적는다
+OUTLINES = {}
+
+built = []
+for name, items in {"0-fit-test": fit_test(ITEMS, ["hub"]), "1-parts": ITEMS}.items():
+    out = SETTINGS.print / f"{name}.3mf"
+    project = plan(items, FILAMENTS, STUDIO, printer="Bambu Lab P2S 0.4 nozzle", holes=HOLES, outlines=OUTLINES)
+    slices = build(project, STUDIO, out)
+    report(out, project, slices)
+    if missing := verify(out, items):
+        raise SystemExit("\n".join(missing))
+    built.append((project, slices))
+report_stock(stock(*built))
+```
+
+| `plan()` 인자 | 기본값 | 뜻 |
+|---|---|---|
+| `fill` | 0.42 | plate 하나를 어디까지 채울지 정하는 비율. 부품을 둘러싼 사각형 넓이의 합을 bed 넓이로 나눈 값이다. bed 크기는 printer profile 에서 읽는다 |
+| `margin` | 8 mm | 부품을 둘러싼 사각형의 가로와 세로에 더하는 여유 |
+| `alone` | 120 mm | 이보다 높은 부품은 plate 를 혼자 쓴다. arranger 가 support 가 퍼지는 넓이를 모르기 때문이다 |
+| `slender` | 2.9 | 높이를 √(bed 에 닿는 넓이)로 나눈 값이 이보다 크면 brim 6 mm 를 넣는다. `Part.params` 나 `process` 에 적은 brim 값이 있으면 그 값을 쓴다 |
+| `holes` | 없음 | 부품 이름별 `xy_hole_compensation`(mm). 0.05 면 위아래로 뚫린 구멍의 지름이 0.1 mm 커진다 |
+| `outlines` | 없음 | 부품 이름별 `xy_contour_compensation`(mm). −0.05 면 바깥 윤곽이 면마다 0.05 mm 씩 안으로 들어간다 |
+
+- `plan()` 이 나눈 plate 하나에는 filament 하나만 들어간다. `group` 이 서로 다른 `Item` 도 plate 를 같이 쓰지 않으므로, 조립 단계나 좌우처럼
+  섞이면 안 되는 묶음에 group 이름을 준다. group 이름은 plate 이름에 들어간다.
+- `together`·`at` 이 있는 부품은 `plan()` 이 받지 않는다. 그런 부품은 `Plate` 에 직접 적어 `project.plates` 에 더하고, `verify()` 에 넘기는
+  목록에도 `Item` 으로 넣는다. `together` 로 묶은 개체는 첫 부품 하나만 넣는다.
+- 이름이 같은 `Part` 는 STL 과 방향도 같아야 한다. 좌우가 다른 부품은 STL 과 이름을 따로 둔다.
+- `fit_test(items, names)` 는 `names` 에 적은 부품을 하나씩, 한 filament 로 뽑는 `Item` 목록을 돌려준다. 베어링·핀·나사·insert 가 들어가는
+  작은 부품을 고른다. 맞춰 본 결과를 `HOLES`·`OUTLINES` 에 0.05 mm 단위로 적고 시험 plate 부터 다시 만든다. 적은 값은
+  이름이 같은 부품 모두에 들어가고, `HOLES` 값은 그 부품에서 위아래로 뚫린 구멍을 모두 같이 바꾼다.
+  그 프로젝트에 없는 이름은 경고만 하므로 여러 프로젝트가 같은 표를 쓸 수 있다.
+- `stock()` 은 filament 마다 slice 무게에 plate 당 2 g(시작 purge 어림값)을 더하고 1.25 를 곱한 뒤, 1000 g 으로 나눠 올림해
+  spool 수를 낸다. 세 값은 인자 `start`·`spare`·`spool` 의 기본값이다.
+- `verify(out, items)` 는 3MF 를 다시 읽어 부품과 filament 의 조합마다 개수를 `items` 와 맞춰 본다. 모자라거나 남는
+  부품마다 한 줄씩 적은 목록을 돌려주고, 다 맞으면 빈 목록을 돌려준다.
 
 ## 2. 설정 결정 순서
 
@@ -156,7 +206,8 @@ Project(
 
 - 구멍 보정: 설계에서 clearance 를 이미 준 부품은 `enable_circle_compensation`·
   `xy_hole_compensation` 을 기본 0 으로 둔다. 둘 다 켜면 이중 보정이 된다. 설계 치수 그대로 뽑아 맞추려면
-  `enable_circle_compensation` 1 을 쓰고 tolerance test 로 확인한다.
+  `enable_circle_compensation` 1 을 쓰고 tolerance test 로 확인한다. 끼워 맞춤 시험에서 어긋난 부품만 `plan()` 의
+  `holes`·`outlines` 로 고친다.
 - 벽 6 겹(0.4 nozzle 에서 2.5 mm)·infill 50% 를 넘기면 warping 위험이 커진다(Wiki). 그 이상이 필요하면 재질을 바꾼다.
 - `initial_layer_speed`(첫 층 속도)·`curr_bed_type`·`print_sequence`·`enable_prime_tower` 는 전역 전용이다. 한
   부품만 다르게 하려면 프로젝트를 나눈다.

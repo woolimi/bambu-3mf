@@ -128,6 +128,7 @@ volumetric flow 는 line width × layer height × 속도다. slicer 는 `filamen
 
 - 바닥이 좁고 키 큰 부품은 brim(`brim_type` outer_only, 폭 5–10 mm, `brim_object_gap` 0)을 준다. 바닥 1.1 cm² 에 높이 99 mm 인
   부품이 brim 없이 출력 중에 넘어진 적이 있다.
+- `plan()` 은 높이를 √(bed 에 닿는 넓이)로 나눈 값이 2.9 를 넘는 부품에 brim 6 mm 를 넣는다. 위의 부품은 이 값이 9.4 다.
 - 모서리만 들리면 `brim_type` brim_ears. 첫 층 bed 를 5–10 °C 올리거나 첫 몇 층 fan 을 끈다(filament 설정).
 - 끼워맞춤 면이 바닥에 닿는 부품·얇은 타일은 brim 이 그 면을 망치므로 `no_brim`.
 - PETG·ABS 계열은 PLA 보다 warping 이 쉽다. 벽·infill 을 과하게 올리면 수축 응력이 커진다.

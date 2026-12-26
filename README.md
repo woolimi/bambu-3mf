@@ -32,6 +32,10 @@ left in English. The Python module and its docstrings are in English.
   set on an object, if a process key is misspelled, if a filament cannot stick to the chosen plate, if the printer
   does not take that plate, or if a plate does not slice. On success it prints each plate's time,
   weight and filament length.
+- **Plates for many parts.** Give the parts and how many of each you need: `plan` sorts them by filament onto plates
+  sized to the printer's bed, gives slender parts a brim, and `stock` says how many spools to buy. A fit-test plate
+  can go first, and the hole and outline corrections it shows go into every copy. `verify` reads the written file
+  back and names any part that is missing.
 - **Settings from what each part does.** Before any setting, each part gets a card: what it carries, how it is
   loaded, what mates with it (self-tapping screws, press-fit pockets, snaps, faces on the bed), and where it works
   (heat, outdoors, in the hand). Material, walls, infill, support, brim and orientation follow from the card.
@@ -102,6 +106,25 @@ project = Project(
 out = Path("print/parts.3mf")
 report(out, project, build(project, studio, out))
 ```
+
+For a project of many parts, list the parts and their counts and let `plan` make the plates:
+
+```python
+from bambu3mf import Item, fit_test, plan, report_stock, stock, verify
+
+items = [Item(Part(Path("print/bracket.stl")), 8), Item(Part(Path("print/hub.stl")), 4),
+         Item(Part(Path("print/cover.stl"), filament=2), 6)]
+filaments = [Filament("Bambu PETG Basic", "#FFFFFF"), Filament("Bambu PLA Basic", "#2A66C8")]
+
+wanted = fit_test(items, ["hub"]) + items      # one hub on a plate of its own, first
+project = plan(wanted, filaments, studio, printer="Bambu Lab A1 mini 0.4 nozzle", holes={"hub": 0.05})
+slices = build(project, studio, out)
+print(verify(out, wanted))                     # a line for each part missing or left over; [] when all are there
+report_stock(stock((project, slices)))         # grams with starts and spare, and spools to buy
+```
+
+A plate holds one filament and is filled to 42 % of the bed. Parts taller than 120 mm stand alone. These limits, the
+brim's and the spool count's are arguments; `SKILL.md` §1 lists them.
 
 The defaults are a P2S with a 0.4 mm nozzle, its default process (`0.20mm Standard @BBL P2S`) and the Textured PEI
 plate. For another printer set `printer`, by its machine profile's name (`"Bambu Lab A1 mini 0.6 nozzle"`): the process
