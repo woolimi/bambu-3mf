@@ -1,14 +1,16 @@
 """Bambu Studio projects (.3mf) of parts made as STL, written by the studio's own command line.
 
 A project is a printer, a system process with the keys this project changes, its filaments, and its plates of
-parts, each part laid on its printing face. The command line is handed the system profiles with their `inherits`
+parts, each part laid on its printing face. A printer and a material are enough to name: the process is the one
+the printer's profile gives as its default, and a material ("Bambu PLA Basic") is the filament preset of that
+name whose profile lists the printer as compatible. The command line is handed the system profiles with their `inherits`
 and `include` chains folded in, so the project carries the printer's own values - start G-code, speeds and
 accelerations, each filament's temperatures, bed heats and density - and slices as the GUI does. The GUI reads
 the process as its system preset plus the keys listed as changed, so those keys are listed.
 
 What comes out is checked before it is written: every mesh as it went in (the studio repairs what it thinks is
 broken, and drops triangles of no area), every object's own settings at the object, every filament able to stick
-to the plate. Then the project is sliced plate by plate, and a plate that cannot print stops the build.
+to the plate, the plate one the printer takes. Then the project is sliced plate by plate, and a plate that cannot print stops the build.
 
     from bambu3mf import Filament, Part, Plate, Project, Studio, build
 """
@@ -21,7 +23,8 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -82,9 +85,11 @@ OBJECT_KEYS = frozenset("""
 BED_HEAT = {"Textured PEI Plate": "textured_plate_temp", "High Temp Plate": "hot_plate_temp",
             "Engineering Plate": "eng_plate_temp", "Cool Plate": "cool_plate_temp",
             "Supertack Plate": "supertack_plate_temp"}
-# a nozzle by name, and the studio's number for it on a printer of two: the first reaches the bed's left edge,
+# an extruder by name, and the studio's number for it on a printer of two: the first reaches the bed's left edge,
 # the second its right
 NOZZLES = {"left": 1, "right": 2}
+# the nozzle a project prints through: the command line gives every extruder this kind
+NOZZLE_KIND = "Standard"
 # what a profile names about itself, not a setting
 PROFILE_META = ("name", "type", "from", "instantiation", "inherits", "include")
 STL_RECORD = np.dtype([("normal", "<f4", 3), ("tri", "<f4", (3, 3)), ("attr", "<u2")])
@@ -101,12 +106,16 @@ class Studio:
 
 @dataclass(frozen=True)
 class Filament:
-    #: a system filament preset, as the studio names it ("Bambu PLA Basic @BBL P2S")
+    #: a material ("Bambu PLA Basic"), or a system filament preset as the studio names it ("Bambu PLA Basic
+    #: @BBL P2S")
     profile: str
     colour: str = "#FFFFFF"
-    #: on a printer of two nozzles (H2D, X2D), the one this filament runs through: "left" or "right". Give
-    #: every filament one, or none and let the studio share them out to purge least
-    nozzle: str = ""
+    #: the nozzle this filament runs through. On a printer of two extruders (H2D, H2D Pro, X2D, H2C) "left" or
+    #: "right"; on one that changes nozzles (H2C, H3C, P3C) also the studio's own number of the nozzle, from 0 -
+    #: on the H2C 0 is the left one and 1 to 6 the right extruder's, on the H3C its Standard nozzles count alone. The
+    #: number picks the extruder, and within one only says which filaments share a nozzle. Give every filament one, all in the same
+    #: way, or none and let the studio share them out to purge least
+    nozzle: str | int = ""
 
 
 @dataclass
@@ -148,7 +157,9 @@ class Project:
     filaments: list[Filament]
     #: the keys this project changes on the system process
     process: dict[str, str] = field(default_factory=dict)
-    base_process: str = "0.20mm Standard @BBL P2S"
+    #: a system process preset ("0.16mm High Quality @BBL P2S", or without its "@..."); the printer's default if empty
+    base_process: str = ""
+    #: a machine profile, named with its nozzle
     printer: str = "Bambu Lab P2S 0.4 nozzle"
     bed_type: str = "Textured PEI Plate"
 
@@ -160,15 +171,84 @@ class Sliced:
     grams: float
     #: metres of each filament the plate uses, by filament number
     metres: dict[int, float]
+    #: the nozzle each filament runs through, by filament number, in the studio's numbers from 0
+    nozzles: dict[int, int] = field(default_factory=dict)
+
+
+@lru_cache(maxsize=None)
+def presets(studio: Studio, kind: str) -> dict[str, Path]:
+    """Every profile of a kind (machine, process, filament) by name. A file's name can differ from its profile's
+    ("PA/PET" is "PA PET" on disk), and some makers' filaments sit in folders of their own."""
+    out = {}
+    for path in sorted((studio.profiles / kind).rglob("*.json")):
+        name = json.loads(path.read_text(encoding="utf-8")).get("name")
+        if name:
+            out[name] = path
+    return out
+
+
+def printers(studio: Studio) -> list[str]:
+    """The machine profiles the studio ships, one a printer and nozzle size."""
+    out = []
+    for name, path in presets(studio, "machine").items():
+        own = json.loads(path.read_text(encoding="utf-8"))
+        if own.get("type") == "machine" and own.get("instantiation") == "true":
+            out.append(name)
+    return out
+
+
+def fits(studio: Studio, kind: str, name: str, printer: str) -> bool:
+    """Whether a process or filament preset can be picked in the studio and lists the printer as compatible."""
+    profile = flattened(studio, kind, name)
+    return profile.get("instantiation") == "true" and printer in (profile.get("compatible_printers") or [])
+
+
+def preset(studio: Studio, kind: str, name: str, printer: str) -> str:
+    """The process or filament preset for a printer: `name` itself when it is a preset's whole name, else the one
+    called `name @...` that lists the printer as compatible. The part after the @ is no guide to the printer."""
+    known = presets(studio, kind)
+    if name in known and (" @" in name or fits(studio, kind, name, printer)):
+        if not fits(studio, kind, name, printer):
+            print(f"warning: {kind} preset {name!r} does not list {printer} as compatible", file=sys.stderr)
+        return name
+    if " @" in name:
+        raise SystemExit(f"no {kind} profile {name!r} in {studio.profiles}")
+    found = [n for n in known if n.split(" @")[0].lower() == name.lower() and fits(studio, kind, n, printer)]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise SystemExit(f"{len(found)} {kind} presets called {name!r} fit {printer}, name one: {', '.join(found)}")
+    others = sorted({n.split(" @")[0] for n in known if fits(studio, kind, n, printer)})
+    raise SystemExit(f"no {kind} preset called {name!r} fits {printer}; it takes: {', '.join(others)}")
+
+
+def resolved(project: Project, studio: Studio) -> Project:
+    """The project with its process and filaments named as the studio's own presets for its printer."""
+    known = printers(studio)
+    if project.printer not in known:
+        near = [n for n in known if project.printer.lower() in n.lower()]
+        raise SystemExit(f"no printer {project.printer!r}; the studio has: {', '.join(near or known)}")
+    process = project.base_process or flattened(studio, "machine", project.printer)["default_print_profile"]
+    return replace(project, base_process=preset(studio, "process", process, project.printer),
+                   filaments=[replace(f, profile=preset(studio, "filament", f.profile, project.printer))
+                              for f in project.filaments])
+
+
+def refused_beds(studio: Studio, machine: dict) -> set[str]:
+    """The plates a printer does not take, as `curr_bed_type` has them. Its model lists them under the GUI's
+    names, where one entry can hold two ("Smooth PEI Plate / High Temp Plate")."""
+    path = presets(studio, "machine").get(machine.get("printer_model", ""))
+    listed = json.loads(path.read_text(encoding="utf-8")).get("not_support_bed_type", "") if path else ""
+    return {name.strip() for entry in listed.split(";") for name in entry.split(" / ") if name.strip()}
 
 
 def flattened(studio: Studio, kind: str, name: str) -> dict:
     """A system profile with its `inherits` chain and its `include` templates folded in, the base's keys first:
     the command line reads only the keys a file names and falls back to its own defaults for the rest."""
-    path = studio.profiles / kind / f"{name}.json"
-    if not path.is_file():
+    path = presets(studio, kind).get(name)
+    if path is None:
         raise SystemExit(f"no {kind} profile {name!r} in {studio.profiles}")
-    own = json.loads(path.read_text())
+    own = json.loads(path.read_text(encoding="utf-8"))
     out = flattened(studio, kind, own["inherits"]) if own.get("inherits") else {}
     for template in own.get("include") or []:
         out.update({k: v for k, v in flattened(studio, kind, template).items() if k not in PROFILE_META})
@@ -234,6 +314,48 @@ def run(studio: Studio, args: list[str], cwd: Path) -> subprocess.CompletedProce
     # the AppImage runs with LC_ALL=C, which garbles paths that are not ASCII
     env = None if sys.platform == "darwin" else {**os.environ, "LC_ALL": "C.UTF-8"}
     return subprocess.run([str(studio.app), *args], cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def nozzle_kinds(machine: dict) -> list[list[str]]:
+    """The kind of every nozzle each extruder holds, as the printer comes."""
+    kinds = machine.get("default_nozzle_volume_type") or [NOZZLE_KIND]
+    counts = [int(c) for c in machine.get("extruder_max_nozzle_count") or ["1"] * len(machine["nozzle_diameter"])]
+    if len(counts) == 1 and len(kinds) == counts[0]:
+        return [kinds]
+    return [[(kinds + kinds[-1:] * i)[i]] * c for i, c in enumerate(counts)]
+
+
+def check_printer(project: Project, machine: dict, filaments: list[dict], refused: set[str]) -> None:
+    """What the printer cannot do and the command line takes without a word."""
+    if project.bed_type not in BED_HEAT:
+        raise SystemExit(f"bed_type {project.bed_type!r} is not one of {', '.join(BED_HEAT)}")
+    if project.bed_type in refused:
+        raise SystemExit(f"{project.printer} does not take the {project.bed_type}; "
+                         f"it takes: {', '.join(b for b in BED_HEAT if b not in refused)}")
+    kinds = nozzle_kinds(machine)
+    drives = machine.get("extruder_type") or ["Direct Drive"] * len(kinds)
+    for f, profile in zip(project.filaments, filaments):
+        has = profile.get("filament_extruder_variant") or [f"{drives[0]} {NOZZLE_KIND}"]
+        if not any(f"{d} {NOZZLE_KIND}" in has for d in drives):
+            raise SystemExit(f"{f.profile} prints only through a {' or '.join(has)} nozzle; the studio's command line "
+                             f"gives a project {NOZZLE_KIND} ones - choose the nozzle and slice it in the studio's window")
+    chosen = [f.nozzle for f in project.filaments]
+    if all(c == "" for c in chosen):
+        return
+    count = sum(k.count(NOZZLE_KIND) for k in kinds)
+    ways = []
+    if len(kinds) == 2:
+        ways.append(" or ".join(f'"{k}"' for k in NOZZLES))
+    if count > len(kinds):
+        ways.append(f"a number from 0 to {count - 1}")
+    if not ways:
+        raise SystemExit(f"{project.printer} has one nozzle: leave a filament's `nozzle` out")
+    numbers = [isinstance(c, int) for c in chosen]
+    if all(numbers) and count > len(kinds) and all(0 <= c < count for c in chosen):
+        return
+    if not any(numbers) and len(kinds) == 2 and all(c in NOZZLES for c in chosen):
+        return
+    raise SystemExit(f"{project.printer}: give every filament a nozzle in one way, {'; or '.join(ways)}: {chosen}")
 
 
 def check(project: Project) -> None:
@@ -339,7 +461,7 @@ def with_parts(ms: str, sent: dict[str, tuple[Part, int]]) -> str:
     return ms
 
 
-def with_settings(cfg: dict, project: Project) -> dict:
+def with_settings(cfg: dict, project: Project, kinds: list[list[str]]) -> dict:
     """project_settings as the GUI reads it: the system process and the keys this project changes, the plate,
     and the filaments' colours and purge tables sized to the filaments."""
     n = len(project.filaments)
@@ -351,8 +473,6 @@ def with_settings(cfg: dict, project: Project) -> dict:
     cfg["print_settings_id"] = project.base_process
     cfg["inherits_group"] = [project.base_process] + [""] * n + [project.printer]
     cfg["different_settings_to_system"] = [";".join(sorted(project.process))] + [""] * n + [""]
-    if project.bed_type not in BED_HEAT:
-        raise SystemExit(f"bed_type {project.bed_type!r} is not one of {', '.join(BED_HEAT)}")
     cfg["curr_bed_type"] = project.bed_type
     heat = cfg[BED_HEAT[project.bed_type]]
     for f, h in zip(project.filaments, heat):
@@ -375,19 +495,19 @@ def with_settings(cfg: dict, project: Project) -> dict:
     # how many nozzles of which kind each extruder holds: the GUI has it from the printer, the command line
     # leaves it empty, and a printer of two nozzles then finds none to slice with
     if not any(cfg.get("extruder_nozzle_stats") or []):
-        cfg["extruder_nozzle_stats"] = [f"{kind}#{count}" for kind, count
-                                        in zip(cfg["nozzle_volume_type"], cfg["extruder_max_nozzle_count"])]
+        cfg["extruder_nozzle_stats"] = ["|".join(f"{kind}#{own.count(kind)}" for kind in dict.fromkeys(own))
+                                        for own in kinds]
     chosen = [f.nozzle for f in project.filaments]
-    if any(chosen):
-        if nozzles != 2:
-            raise SystemExit(f"{project.printer} has {nozzles} nozzle(s): a filament's `nozzle` is for printers of two")
-        if not all(c in NOZZLES for c in chosen):
-            raise SystemExit(f"give every filament a nozzle, {' or '.join(NOZZLES)}: {chosen}")
-        volume = {k: i for i, k in enumerate(("Standard", "High Flow", "TPU High Flow", "Hybrid", "E3D High Flow"))}
-        cfg["filament_map_mode"] = "Manual"
-        cfg["filament_map"] = [str(NOZZLES[c]) for c in chosen]
-        cfg["filament_nozzle_map"] = [str(NOZZLES[c] - 1) for c in chosen]
-        cfg["filament_volume_map"] = [str(volume.get(cfg["nozzle_volume_type"][NOZZLES[c] - 1], 0)) for c in chosen]
+    if any(c != "" for c in chosen):
+        # the extruder each nozzle is on, by the nozzle's number
+        on = [i for i, own in enumerate(kinds, start=1) for _ in range(own.count(NOZZLE_KIND))]
+        numbered = isinstance(chosen[0], int)
+        extruder = [on[c] if numbered else NOZZLES[c] for c in chosen]
+        cfg["filament_map_mode"] = "Nozzle Manual" if numbered else "Manual"
+        cfg["filament_map"] = [str(e) for e in extruder]
+        cfg["filament_nozzle_map"] = [str(c if numbered else on.index(e)) for c, e in zip(chosen, extruder)]
+        # the nozzle kind, by its number: 0 is NOZZLE_KIND
+        cfg["filament_volume_map"] = ["0"] * n
     else:
         for k in ("filament_map", "filament_nozzle_map", "filament_volume_map"):
             cfg[k] = (cfg.get(k) or ["1"])[:1] * n
@@ -397,9 +517,10 @@ def with_settings(cfg: dict, project: Project) -> dict:
 def with_plates(ms: str, cfg: dict) -> str:
     """model_settings with each plate's filament map following the project's: a plate's own map, when it has
     one, stands over the project's."""
-    if cfg.get("filament_map_mode") != "Manual":
+    mode = cfg.get("filament_map_mode")
+    if mode not in ("Manual", "Nozzle Manual"):
         return ms
-    rows = (f'\n    <metadata key="filament_map_mode" value="Manual"/>'
+    rows = (f'\n    <metadata key="filament_map_mode" value="{mode}"/>'
             f'\n    <metadata key="filament_maps" value="{" ".join(cfg["filament_map"])}"/>'
             f'\n    <metadata key="filament_volume_maps" value="{" ".join(cfg["filament_volume_map"])}"/>')
 
@@ -413,11 +534,13 @@ def with_plates(ms: str, cfg: dict) -> str:
 def export(project: Project, studio: Studio, out: Path) -> int:
     """The project written to `out` by the studio's command line and checked. Returns the plate count."""
     check(project)
+    project = resolved(project, studio)
+    machine, process, filament_profiles = profiles(project, studio)
+    check_printer(project, machine, filament_profiles, refused_beds(studio, machine))
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         plates, sent = assemble(project, work)
         (work / "assemble.json").write_text(json.dumps({"plates": plates}))
-        machine, process, filament_profiles = profiles(project, studio)
         (work / "machine.json").write_text(json.dumps(machine))
         (work / "process.json").write_text(json.dumps(process))
         filaments = []
@@ -438,7 +561,7 @@ def export(project: Project, studio: Studio, out: Path) -> int:
             entries = [(item, zin.read(item.filename)) for item in zin.infolist()]
     files = {item.filename: data for item, data in entries}
     ms = with_parts(files["Metadata/model_settings.config"].decode(), sent)
-    cfg = with_settings(json.loads(files["Metadata/project_settings.config"]), project)
+    cfg = with_settings(json.loads(files["Metadata/project_settings.config"]), project, nozzle_kinds(machine))
     if cfg.get("filament_settings_id") != [f.profile for f in project.filaments]:
         raise SystemExit(f"the studio loaded {cfg.get('filament_settings_id')}, "
                          f"not {[f.profile for f in project.filaments]}")
@@ -452,9 +575,34 @@ def export(project: Project, studio: Studio, out: Path) -> int:
     return ms.count("<plate>")
 
 
+def filament_nozzles(plate: str) -> dict[int, int]:
+    """The nozzle each filament runs through on a plate of slice_info, by filament number."""
+    return {int(i): int(n) for i, n in re.findall(r'<filament id="(\d+)"[^>]*\bgroup_id="(\d+)', plate)}
+
+
+def misplaced(plate: str, machine: dict, filaments: list[dict]) -> list[str]:
+    """The filaments of a sliced plate on an extruder not made for them: one the printer's profile rules out (the
+    H2C's left one for TPU), or one whose drive the filament's profile has no values for (the X2D's right one is a
+    Bowden). The command line slices past both, also where it shares the nozzles out itself."""
+    drives = machine.get("extruder_type") or []
+    barred = [entry.split(",") for entry in machine.get("unprintable_filament_types") or []]
+    extruder = {int(n): int(e) for n, e in re.findall(r'<nozzle id="(\d+)" extruder_id="(\d+)"', plate)}
+    nozzles = filament_nozzles(plate)
+    out = []
+    for i, kind in re.findall(r'<filament id="(\d+)"[^>]*\btype="([^"]*)"', plate):
+        e = extruder.get(nozzles.get(int(i), -1), 0)
+        if 0 < e <= len(barred) and kind in barred[e - 1]:
+            side = next((name for name, number in NOZZLES.items() if number == e), str(e))
+            out.append(f"filament {i} ({kind}) is on the {side} extruder, which its profile does not print {kind} on")
+        has = filaments[int(i) - 1].get("filament_extruder_variant") if int(i) <= len(filaments) else None
+        if 0 < e <= len(drives) and has and not any(v.startswith(f"{drives[e - 1]} ") for v in has):
+            out.append(f"filament {i} ({kind}) is on the {drives[e - 1]} extruder, for which its preset has no values")
+    return out
+
+
 def sliced(path: Path, studio: Studio) -> list[Sliced]:
     """The project at `path` sliced as it stands, every plate: its time, weight and filament. A plate the studio
-    cannot slice stops here with its reasons."""
+    cannot slice stops here with its reasons; a filament on an extruder not made for it is warned of."""
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         done = run(studio, ["--slice", "0", "--export-3mf", "sliced.3mf", "--outputdir", tmp,
@@ -465,16 +613,23 @@ def sliced(path: Path, studio: Studio) -> list[Sliced]:
             raise SystemExit(f"{path.name} does not slice ({done.returncode}):\n  " + "\n  ".join(why[-8:]))
         with zipfile.ZipFile(work / "sliced.3mf") as z:
             info = z.read("Metadata/slice_info.config").decode()
+            cfg = json.loads(z.read("Metadata/project_settings.config"))
             names = dict(re.findall(r'<metadata key="plater_id" value="(\d+)"/>\s*'
                                     r'<metadata key="plater_name" value="([^"]*)"/>',
                                     z.read("Metadata/model_settings.config").decode()))
+    printer = cfg.get("printer_settings_id")
+    machine = flattened(studio, "machine", printer) if printer in presets(studio, "machine") else {}
+    known = presets(studio, "filament")
+    filaments = [flattened(studio, "filament", f) if f in known else {} for f in cfg.get("filament_settings_id") or []]
     out = []
     for body in re.findall(r"<plate>(.*?)</plate>", info, re.S):
+        for what in misplaced(body, machine, filaments):
+            print(f"warning: {path.name}: {what} - give every filament its `nozzle`", file=sys.stderr)
         index = re.search(r'key="index" value="(\d+)"', body).group(1)
         seconds = int(re.search(r'key="prediction" value="(\d+)"', body).group(1))
         grams = float(re.search(r'key="weight" value="([\d.]+)"', body).group(1))
         metres = {int(i): float(m) for i, m in re.findall(r'<filament id="(\d+)"[^>]*used_m="([\d.]+)"', body)}
-        out.append(Sliced(names.get(index, index), seconds / 60.0, grams, metres))
+        out.append(Sliced(names.get(index, index), seconds / 60.0, grams, metres, filament_nozzles(body)))
     return out
 
 
@@ -485,11 +640,13 @@ def build(project: Project, studio: Studio, out: Path) -> list[Sliced]:
 
 
 def report(out: Path, project: Project, plates: list[Sliced]) -> None:
-    """The lines a build prints for one project."""
+    """The lines a build prints for one project, its presets as the file at `out` names them."""
+    with zipfile.ZipFile(out) as z:
+        cfg = json.loads(z.read("Metadata/project_settings.config"))
     changed = ", ".join(f"{k} {v}" for k, v in project.process.items()) or "nothing"
-    print(f"{out.name}: {project.printer} / {project.base_process} + {changed} / {project.bed_type}")
-    for i, f in enumerate(project.filaments, start=1):
-        print(f"  filament {i}: {f.profile} {f.colour}{', ' + f.nozzle + ' nozzle' if f.nozzle else ''}")
+    print(f"{out.name}: {cfg['printer_settings_id']} / {cfg['print_settings_id']} + {changed} / {project.bed_type}")
+    for i, (f, name) in enumerate(zip(project.filaments, cfg["filament_settings_id"]), start=1):
+        print(f"  filament {i}: {name} {f.colour}{f', nozzle {f.nozzle}' if f.nozzle != '' else ''}")
     for p, plate in zip(plates, project.plates):
         used = ", ".join(f"f{i} {m:.1f} m" for i, m in sorted(p.metres.items()))
         print(f"  plate {p.plate}: {round(p.minutes) // 60} h {round(p.minutes) % 60:02d} min, {p.grams:.1f} g ({used})")

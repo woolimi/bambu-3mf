@@ -1,8 +1,35 @@
 # 출력 설정 근거 — Bambu Lab P2S
 
-수치는 Bambu Studio 2.08.03 에 들어 있는 P2S system profile 을 평탄화해 표준 hotend 값으로 읽은 것이다
+수치는 Bambu Studio 2.09.02 에 들어 있는 P2S system profile 을 평탄화해 표준 hotend 값으로 읽은 것이다
 (`bambu3mf.flattened`, 각 list 의 첫 값). 규칙은 공개된 Bambu Lab Wiki(`https://wiki.bambulab.com/en/...`, 한국어 `/ko/...`)와
 실제 출력 경험에서 왔다. 값이 의심스러우면 profile 을 직접 다시 읽는다. profile 이 정본이다.
+
+## 기종
+
+기종마다 0.2·0.4·0.6·0.8 nozzle 의 machine profile 이 하나씩 있다. 각 profile 의 기본 process·filament preset 과 slice 결과는
+`docs/printers.md` 에 있다.
+
+| 기종 | bed mm | nozzle 수 | `Filament.nozzle` | 지원하지 않는 plate |
+|---|---|---|---|---|
+| A1 | 256 × 256 × 256 | 1 | - | - |
+| A1 mini | 180 × 180 × 180 | 1 | - | Engineering Plate, Cool Plate |
+| A2L | 330 × 320 × 325 | 1 | - | Cool Plate |
+| H2C | 330 × 320 × 325 | 왼쪽 1, 오른쪽 6(갈아 끼움) | `"left"`·`"right"` 또는 0–6 | High Temp Plate, Cool Plate |
+| H2D, H2D Pro | 350 × 320 × 325 | 왼쪽 1, 오른쪽 1 | `"left"`·`"right"` | Cool Plate |
+| H2S | 340 × 320 × 340 | 1 | - | Cool Plate |
+| H3C | 330 × 320 × 325 | 9(갈아 끼움) | 0–7 (0.2 nozzle 은 0–8) | High Temp Plate, Cool Plate |
+| P1P, P1S, X1, X1 Carbon, X1E | 256 × 256 × 250 | 1 | - | - |
+| P2S | 256 × 256 × 256 | 1 | - | Cool Plate |
+| P3C | 256 × 256 × 260 | 7(갈아 끼움) | 0–6 | High Temp Plate, Cool Plate |
+| X2D | 256 × 256 × 261 | 왼쪽 1, 오른쪽 1 | `"left"`·`"right"` | Cool Plate |
+
+- 기본 plate 는 모든 기종이 Textured PEI 다.
+- `Filament.nozzle` 의 번호는 0부터 센다. H2C 는 0번이 왼쪽, 1–6번이 오른쪽 nozzle 이다. H3C 는 0.4·0.6·0.8 에서 아홉 개 중
+  하나가 2.85 mm TPU 전용(`TPU285`)이고, 나머지 Standard nozzle 여덟 개에 0–7번을 매긴다.
+- H2C 는 profile 의 `unprintable_filament_types` 가 왼쪽 extruder 에서 TPU 를 금지한다. Bambu Studio CLI 는 이 key 를 읽지 않아서
+  `bambu3mf` 가 따로 확인하고 경고한다.
+- 기본 process 는 nozzle 0.2·0.4·0.6·0.8 에 각각 layer height 0.10·0.20·0.30·0.40 mm 의 Standard 다. A1 0.6 만 예외로
+  `0.30mm Strength`(벽 4, infill 25%)를 쓴다.
 
 ## 재질별 profile 값 (P2S 0.4 nozzle, Direct Drive Standard)
 
@@ -12,27 +39,27 @@
 | Bambu PLA Matte @BBL P2S | 220/220 | 55 / 55 / 35 | 22 | 100 | 1 | 3 | 0 | 45 |
 | Bambu PLA Tough+ @BBL P2S | 245/245 | 55 / 55 / 35 | 21 | 100 | 1 | 3 | 0 | 45 |
 | Bambu PLA-CF @BBL P2S 0.4 nozzle | 230/230 | 55 / 55 / 45 | 15 | 100 | 1 | 40 | 0 | 45 |
-| Bambu PETG Basic @BBL P2S 0.4 nozzle | 245/250 | 70 / 70 / 0 | 15 | 30–60 | 3 | 3 | 0 | 60 |
-| Bambu PETG HF @BBL P2S 0.4 nozzle | 230/245 | 70 / 70 / 0 | 21 | 30–60 | 3 | 3 | 0 | 70 |
-| Bambu TPU 95A HF @BBL P2S | 230/230 | 35 / 35 / 30 | 12 | 100 | 1 | 3 | 0 | 30 |
-| Bambu ABS @BBL P2S | 260/270 | 90 / 90 / 0 | 16 | 10–60 | 3 | 3 | 65 | 100 |
-| Bambu ASA @BBL P2S 0.4 nozzle | 270/270 | 100 / 100 / 0 | 18 | 10–35 | 3 | 3 | 65 | 100 |
-| Bambu PC @BBL P2S 0.4 nozzle | 270/280 | 100 / 100 / 0 | 18 | 10–40 | 3 | 3 | 60 | 120 |
-| Bambu PA6-CF @BBL P2S | 275/275 | 100 / 100 / 0 | 8 | 10–30 | 3 | 40 | 60 | 170 |
-| Bambu PET-CF @BBL P2S | 270/270 | 100 / 100 / 0 | 5 | 1–80 | 3 | 40 | 50 | 185 |
+| Bambu PETG Basic @BBL P2S 0.4 nozzle | 245/250 | 70 / 70 / 0 | 15 | 30–60 | 3 | 3 | 0 | 55 |
+| Bambu PETG HF @BBL P2S 0.4 nozzle | 230/245 | 70 / 70 / 0 | 21 | 30–60 | 3 | 3 | 0 | 55 |
+| Bambu TPU 95A HF @BBL P2S | 230/230 | 35 / 35 / 30 | 12 | 100 | 1 | 3 | 0 | 70 |
+| Bambu ABS @BBL P2S | 260/270 | 90 / 90 / 0 | 16 | 10–60 | 3 | 3 | 65 | 75 |
+| Bambu ASA @BBL P2S 0.4 nozzle | 270/270 | 100 / 100 / 0 | 18 | 10–35 | 3 | 3 | 65 | 85 |
+| Bambu PC @BBL P2S 0.4 nozzle | 270/280 | 100 / 100 / 0 | 18 | 10–40 | 3 | 3 | 60 | 90 |
+| Bambu PA6-CF @BBL P2S | 275/275 | 100 / 100 / 0 | 8 | 10–30 | 3 | 40 | 60 | 150 |
+| Bambu PET-CF @BBL P2S | 270/270 | 100 / 100 / 0 | 5 | 1–80 | 3 | 40 | 50 | 150 |
 
 - plate 온도가 0 이면 그 plate 에 못 붙는 재질이다. `bambu3mf` 가 build 단계에서 막는다.
 - 필요 HRC 40 은 hardened steel nozzle 이 필요하다는 뜻이다. P2S 기본 nozzle 은 hardened steel(`nozzle_type`)이라 CF 도 바로 된다.
 - 챔버 값이 있는 재질(ABS·ASA·PC·PA)은 밀폐 챔버를 데워야 한다. P2S 는 능동 챔버 히터가 없어서 bed 를 높여 미리 데운다.
 - 연화 온도(`temperature_vitrification`)가 낮은 재질은 챔버가 뜨거우면 extruder 안에서 물러져 막힌다. Wiki 는 PLA·TPU 는 bed
   45 °C 이상, PETG 는 bed 60 °C 이상일 때 앞문이나 윗유리를 열라고 권한다(`general/filament-guide-material-table`).
-- profile 이름 목록: `ls "<profiles>/filament" | grep "@BBL P2S"`. 재질에 따라 `0.4 nozzle` 이 이름에 붙는다.
+- `bambu3mf` 에는 `@` 앞의 재질 이름만 적으면 된다. printer 에 맞는 preset 은 각 profile 의 `compatible_printers` 로 찾는다.
 
 ## 재질 고르기
 
 | 필요한 것 | 재질 | 감수할 것 |
 |---|---|---|
-| 일반 지그·케이스·시제품 | PLA Basic | 60 °C 근처에서 물러진다. 하중을 오래 받으면 변형이 남는다 |
+| 일반 지그·케이스·시제품 | PLA Basic | 50 °C 가까이에서 물러진다. 하중을 오래 받으면 변형이 남는다 |
 | PLA 로 충격을 더 | PLA Tough+ | nozzle 온도가 높다 |
 | 강성·치수 안정 | PLA-CF | 표면이 거칠고 hardened nozzle |
 | 휘었다 돌아오는 스프링·걸쇠, 차 안·햇빛 정도의 열 | PETG Basic / HF | 습기에 약해 건조 필요, PLA 보다 warping 이 쉽다. Cool Plate 불가 |
@@ -54,14 +81,30 @@
 
 Textured PEI 는 IPA 보다 따뜻한 물과 주방세제로 씻는다(Wiki `filament-acc/acc/plates`).
 
+## 벽 수와 두께
+
+같은 `wall_loops` 라도 nozzle 이 굵으면 벽이 두껍다. 두께는 바깥 벽 폭에, 안쪽 벽 하나마다 간격(line width − layer height ×
+0.215)을 더한 값이다. nozzle 이 같으면 기종과 관계없이 기본 process 의 line width 가 같다. layer height 를 줄이면 간격이 조금
+넓어진다. 표의 1–6 은 벽 수이고 칸의 값은 두께(mm)다.
+
+| nozzle (layer, 바깥/안쪽 line width) | 기본 벽 수 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| 0.2 (0.10, 0.22/0.22) | 4 | 0.22 | 0.42 | 0.62 | 0.82 | 1.01 | 1.21 |
+| 0.4 (0.20, 0.42/0.45) | 2 | 0.42 | 0.83 | 1.23 | 1.64 | 2.05 | 2.46 |
+| 0.6 (0.30, 0.62/0.62) | 2 | 0.62 | 1.18 | 1.73 | 2.29 | 2.84 | 3.40 |
+| 0.8 (0.40, 0.82/0.82) | 2 | 0.82 | 1.55 | 2.29 | 3.02 | 3.76 | 4.49 |
+
+0.4 nozzle 의 벽 4(1.6 mm)와 비슷한 두께는 0.6 에서 3(1.7 mm), 0.8 에서 2(1.6 mm)다. 0.2 nozzle 은 벽을 6 으로
+늘려도 1.2 mm 라서 하중을 받는 부품에는 두께가 모자란다.
+
 ## Process 기본값과 조정 방향
 
-`0.20mm Standard @BBL P2S` 기본값: 벽 2, 윗면 5층·아랫면 3층, infill 15% grid, support 꺼짐(켜면 tree(auto), 기준 각 30°),
+`0.20mm Standard @BBL P2S` 기본값: 벽 2(0.83 mm), 윗면 5층·아랫면 3층, infill 15% grid, support 꺼짐(켜면 tree(auto), 기준 각 30°),
 brim 폭 5 mm, seam aligned, wall generator classic, `slice_closing_radius` 0.049.
 
 | 목적 | 조정 |
 |---|---|
-| 강도 | 벽부터 늘린다(3–4). 벽이 하중 대부분을 받아서 infill 보다 효과가 크다. infill 은 gyroid·cubic 처럼 방향을 덜 타는 패턴으로 20–40%. 하중이 층을 벌리지 않게(층과 나란히) 눕힌다. FDM 은 층 사이(Z)가 층 안(XY)보다 몇 배 약하다. Wiki 는 벽 6 이하·infill 50% 이하를 권한다(넘으면 warping) |
+| 강도 | 벽부터 늘린다(3–4, 0.4 nozzle 에서 1.2–1.6 mm). 벽이 하중 대부분을 받아서 infill 보다 효과가 크다. infill 은 gyroid·cubic 처럼 방향을 덜 타는 패턴으로 20–40%. 하중이 층을 벌리지 않게(층과 나란히) 눕힌다. FDM 은 층 사이(Z)가 층 안(XY)보다 몇 배 약하다. Wiki 는 벽 6(2.5 mm) 이하·infill 50% 이하를 권한다(넘으면 warping) |
 | 표면 | `0.16mm`·`0.12mm High Quality` preset. 넓은 윗면은 `ironing_type` top. 둥근 윗면은 `top_one_wall_type` "not apply" |
 | 속도·재료 절약 | layer 0.24–0.28(0.4 nozzle 에서 0.3 이상은 volumetric 한계). infill 5–10% supportcubic, top 3·bottom 2. lightning 은 윗면만 받쳐서 옆에서 힘을 받는 부품에는 쓰지 않는다 |
 | 미세 형상 | 0.08 mm layer, 나사산·스냅은 100% infill. 0.08 은 압출 오차에 민감해서 필요한 부품만 |

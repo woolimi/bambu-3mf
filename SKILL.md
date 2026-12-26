@@ -1,11 +1,11 @@
 ---
 name: bambu-3mf
-description: 코드로 만든 STL 부품을 Bambu Lab P2S 로 바로 뽑을 수 있는 Bambu Studio 프로젝트(.3mf)로 만든다. 부품마다 역할·하중·맞물림·환경을 정리한 부품 카드에서 재질(PLA·PETG·TPU·ABS·CF), plate, process preset, 부품별 설정(벽·infill·support·brim), 출력 방향, plate 배치를 Bambu Studio 번들 profile·Bambu Lab Wiki 근거로 정하고, Studio CLI 로 평탄화한 system profile 을 넣어 export → mesh·설정 검사 → plate 별 slice(시간·무게)까지 한 번에 돌린다. "3MF 만들어줘", "출력 파일 만들어줘", "Bambu Studio 프로젝트로", "바로 뽑을 수 있게", "슬라이스 설정 넣어줘", "필라멘트 뭐로 뽑아", "PETG 로 바꿔", "벽 늘려줘", "출력 시간 얼마나 걸려", "이 3MF 검토해줘", "설정 맞는지 봐줘", make_3mf·build_bambu_project 스크립트를 새로 만들거나 고칠 때, 이미 만든 3MF 를 검토할 때(scripts/review_3mf.py) 쓴다. 형상 정리·설계 뷰어·조립 검사는 print-part-design 스킬.
+description: 코드로 만든 STL 부품을 Bambu Lab 프린터(기본 P2S, Bambu Studio 에 든 모든 기종·nozzle)로 바로 뽑을 수 있는 Bambu Studio 프로젝트(.3mf)로 만든다. 부품마다 역할·하중·맞물림·환경을 정리한 부품 카드에서 재질(PLA·PETG·TPU·ABS·CF), plate, process preset, 부품별 설정(벽·infill·support·brim), 출력 방향, plate 배치를 Bambu Studio 번들 profile·Bambu Lab Wiki 근거로 정하고, Studio CLI 로 평탄화한 system profile 을 넣어 export → mesh·설정 검사 → plate 별 slice(시간·무게)까지 한 번에 돌린다. "3MF 만들어줘", "출력 파일 만들어줘", "Bambu Studio 프로젝트로", "바로 뽑을 수 있게", "슬라이스 설정 넣어줘", "필라멘트 뭐로 뽑아", "PETG 로 바꿔", "벽 늘려줘", "출력 시간 얼마나 걸려", "이 3MF 검토해줘", "설정 맞는지 봐줘", make_3mf·build_bambu_project 스크립트를 새로 만들거나 고칠 때, 이미 만든 3MF 를 검토할 때(scripts/review_3mf.py) 쓴다. 형상 정리·설계 뷰어·조립 검사는 print-part-design 스킬.
 ---
 
 # bambu-3mf — Bambu Studio 출력 프로젝트 생성
 
-빌드 스크립트가 쓴 STL 을 받아서 P2S 에서 열자마자 slice·출력할 수 있는 3MF 를 만든다. 3MF 는 Bambu Studio 의 CLI 가
+빌드 스크립트가 쓴 STL 을 받아서 Bambu Studio 에서 열자마자 slice·출력할 수 있는 3MF 를 만든다. 3MF 는 Bambu Studio 의 CLI 가
 쓰고, 스크립트는 그 앞뒤만 맡는다. 앞에서는 system profile 을 평탄화하고 STL 을 출력 방향으로 눕혀 넘긴다. 뒤에서는
 GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사하고, plate 마다 slice 해서 시간과 무게를 보고한다.
 설정값의 근거는 Bambu Studio 에 들어 있는 system profile, 공개 Bambu Lab Wiki, 실제 출력 경험이고, 요점은
@@ -17,6 +17,8 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 | `templates/make_3mf.py` | 프로젝트별 정의 예시. `PROJECTS` 의 함수가 `Project` 를 돌려준다 |
 | `references/print-settings.md` | 재질별 P2S profile 값, 재질 고르기, plate, process 조정 방향, support, warping, 건조 |
 | `references/3mf-internals.md` | 3MF zip 구성, 설정 key, CLI 와 assemble list 형식, profile 평탄화, 함정 모음 |
+| `docs/printers.md` | 기종·nozzle 64개의 기본 process·filament preset 과 build·slice 결과 |
+| `scripts/check_printers.py` | 모든 기종을 build·slice 해 `docs/printers.md` 를 쓴다. Bambu Studio 를 업데이트한 뒤 실행한다 |
 | `scripts/review_3mf.py` | 기존 3MF 검토: GUI 가 쓸 설정, 개체별 설정·형상, flag, GUI 방식 slice 시간·무게 |
 
 ## 1. 세팅 절차
@@ -52,10 +54,14 @@ Project(
     ]),
     Plate("tiles", [Part(stl("tile_white"), filament=1, together=1, at=(128, 128)),
                     Part(stl("tile_black"), filament=2, together=1, at=(128, 128))], tower=(30, 180))],
-    filaments=[Filament("Bambu PLA Basic @BBL P2S", "#FFFFFF"), Filament("Bambu PLA Basic @BBL P2S", "#000000")],
+    filaments=[Filament("Bambu PLA Basic", "#FFFFFF"), Filament("Bambu PLA Basic", "#000000")],
     process={"wall_loops": "4", "sparse_infill_density": "20%", "sparse_infill_pattern": "gyroid"},
-)   # base_process "0.20mm Standard @BBL P2S", printer "Bambu Lab P2S 0.4 nozzle", bed_type "Textured PEI Plate"
+)   # 생략하면 printer "Bambu Lab P2S 0.4 nozzle", base_process 는 그 printer 의 기본(0.20mm Standard @BBL P2S), bed_type "Textured PEI Plate"
 ```
+
+다른 기종은 `printer="Bambu Lab A1 mini 0.6 nozzle"` 처럼 machine profile 이름만 바꾼다. base process 는 그 profile 의
+`default_print_profile` 로 정해지고, 재질 이름은 `compatible_printers` 에 그 기종이 적힌 preset 중에서 찾는다. preset 이름 끝의
+`@BBL …` 은 기종과 다른 경우가 많아서(P1S·X1E 는 `@BBL X1C` process 를 쓴다) `bambu3mf` 는 이름 끝으로 preset 을 고르지 않는다.
 
 | 필드 | 뜻 |
 |---|---|
@@ -66,13 +72,18 @@ Project(
 | `Part.at` | footprint 중심의 bed 좌표(mm). plate 의 모든 부품에 주거나 모두 비운다(비우면 arranger) |
 | `Plate.tower` | 손으로 배치한 plate 에 filament 가 둘 이상이면 prime tower 모서리 좌표가 필요하다 |
 | `Project.process` | base process 위에 바꾸는 전역 key. GUI 에서 "바꾼 값"으로 보인다 |
-| `Filament.nozzle` | nozzle 이 둘인 기종(H2D·X2D)에서 그 filament 를 쓸 nozzle, `"left"` 또는 `"right"`. 모든 filament 에 주거나 모두 비운다(비우면 studio 가 purge 가 적게 나눔) |
+| `Project.base_process` | 비우면 printer 의 기본. `"0.16mm High Quality"` 처럼 `@` 앞만 적어도 된다 |
+| `Filament.profile` | 재질 이름(`"Bambu PLA Basic"`) 또는 preset 전체 이름(`"Bambu PLA Basic @BBL P2S"`) |
+| `Filament.nozzle` | 그 filament 를 쓸 nozzle. extruder 가 둘인 기종(H2D·H2D Pro·X2D·H2C)은 `"left"`·`"right"` 를, nozzle 을 갈아 끼우는 기종(H2C·H3C·P3C)은 studio 의 nozzle 번호(0부터)를 적는다. H2C 는 둘 다 된다. 모든 filament 에 같은 방식으로 적거나 모두 비운다. 비우면 studio 가 purge 가 적게 나오도록 배정한다 |
 
 `build()` 는 아래 경우에 멈춘다. GUI 는 모두 말없이 받아들이지만 결과는 틀린다.
 - mesh 가 들어간 그대로가 아니다(repair·삼각형 수 차이)
 - 개체에 전역 key 를 적었다
 - process key 의 철자가 틀렸다
 - filament 가 고른 plate 에 붙지 않는다(profile 의 bed 온도 0)
+- printer 가 고른 plate 를 지원하지 않는다(machine model 의 `not_support_bed_type`)
+- printer 에 맞는 재질 preset 이 없다, 또는 그 기종에 없는 nozzle 을 적었다
+- filament 를 Standard 가 아닌 종류의 nozzle(TPU285, TPU High Flow)에서만 쓸 수 있다(H3C·P3C 의 2.85 mm TPU, H2D 0.4 의 TPU 85A). CLI 는 Standard nozzle 로만 slice 한다
 - plate 를 slice 할 수 없다
 
 ## 2. 설정 결정 순서
@@ -89,15 +100,16 @@ Project(
      bed 에 닿는 끼워맞춤 면
    - 환경: 열원(모터·조명·햇빛), 옥외·습기, 손에 쥐는지, 떨어질 수 있는지
    - 겉모습: 보이는 면, seam 을 숨길 곳
-1. **재질** — 부품 카드의 하중·환경으로 고른다. 기본은 `Bambu PLA Basic @BBL P2S`.
-   형상 복원이 필요한 스프링·걸쇠나 60 °C 이상 환경이면 PETG(`Bambu PETG Basic @BBL P2S 0.4 nozzle`),
-   유연 부품이면 TPU 95A HF, 내열·옥외는 ASA, 강성·치수 안정은 PLA-CF 를 쓴다. 표는 `references/print-settings.md`.
-   profile 이름은 `ls "<profiles>/filament" | grep "@BBL P2S"` 로 확인한다. 이름에 `0.4 nozzle` 이 붙는 재질이 있다.
+1. **재질** — 부품 카드의 하중·환경으로 고른다. 기본은 `Bambu PLA Basic`.
+   형상 복원이 필요한 스프링·걸쇠나 50 °C 가까운 환경이면 PETG(`Bambu PETG Basic`),
+   유연 부품이면 TPU 95A HF, 그보다 뜨겁거나 옥외면 ASA, 강성·치수 안정은 PLA-CF 를 쓴다. 표는 `references/print-settings.md`.
+   그 기종에서 쓸 수 없는 재질을 적으면 build 가 쓸 수 있는 재질 목록을 보여 주고 멈춘다.
 2. **plate** — P2S 기본 Textured PEI(`Textured PEI Plate`). 바닥면이 매끈해야 하거나 바닥 치수가 중요하면
-   Smooth PEI(`High Temp Plate`). P2S 는 Cool Plate 를 지원하지 않는다.
+   Smooth PEI(`High Temp Plate`). P2S 는 Cool Plate 를 지원하지 않고, H2C·H3C·P3C 는 Cool Plate 와
+   Smooth PEI 를 둘 다 지원하지 않는다. 기종별 표는 `references/print-settings.md` "기종".
 3. **base process** — `0.20mm Standard @BBL P2S`. 표면이 중요하면 `0.16mm High Quality`·`0.12mm High Quality`,
    나사산·스냅처럼 미세한 부품만 모은 프로젝트면 `0.08mm High Quality`, 빨리 뽑을 시제품이면 `0.24mm Standard`.
-   목록은 `ls "<profiles>/process" | grep "P2S"`.
+   기본 layer height 는 0.2 nozzle 이 0.10 mm, 0.6 nozzle 이 0.30 mm, 0.8 nozzle 이 0.40 mm 다. 목록은 `ls "<profiles>/process"` 로 본다.
 4. **전역 override** (`Project.process`) — 프로젝트 부품 대부분의 카드에 공통인 값만 둔다. 3절에서 고른다.
 5. **개체별 override** (`Part.params`) — 카드가 다른 부품만. 하중이 큰 부품의 벽·infill 증가, support 가 필요 없는
    부품의 `enable_support 0`, 넘어지기 쉬운 부품의 brim, 하중 없는 부품의 벽·infill 축소.
@@ -105,27 +117,38 @@ Project(
    넓게, 끼워맞춤 면이 support·brim 에 닿지 않게.
    support 를 켜기 전에 방향부터 바꾼다. 여러 plate 면 plate 하나 = filament 하나가 기본이다(AMS 없이 spool 교체).
    nozzle 이 둘인 기종에서 한 plate 에 색·재질이 둘이면 nozzle 을 나눈다. 같은 nozzle 에서 바꾸면 purge 가 생긴다
-   (H2D 2색 타일: 같은 nozzle 2.12 g, 나눔 1.85 g). TPU 는 H2D 오른쪽 nozzle 만 받는다.
+   (H2D 2색 타일: 같은 nozzle 2.12 g, 나눔 1.85 g). TPU 는 H2D·H2C 에서 오른쪽 nozzle 에 배정한다. H2C 에서
+   `Filament.nozzle` 을 비워 두면 studio 가 TPU 를 왼쪽에 배정할 수 있고, 그때 build 가 경고한다.
 
 ## 3. 부품 특성별 기준값
 
 부품 카드의 항목마다 해당하는 줄을 모두 적용한다. 줄끼리 부딪치면 하중·맞물림 쪽을 따른다.
 
+기준값 표의 벽 수(`wall_loops`)는 0.4 nozzle 기준이다. 벽 수가 같아도 nozzle 이 다르면 두께가 달라지므로, 다른 nozzle 에서는
+기준값 표의 괄호 안 두께(mm)에 가장 가까운 벽 수를 아래 두께 표에서 골라 쓴다.
+
+| nozzle \ 벽 수 (두께 mm, 기본 process) | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| 0.2 nozzle | 0.22 | 0.42 | 0.62 | 0.82 | 1.01 | 1.21 |
+| 0.4 nozzle | 0.42 | 0.83 | 1.23 | 1.64 | 2.05 | 2.46 |
+| 0.6 nozzle | 0.62 | 1.18 | 1.73 | 2.29 | 2.84 | 3.40 |
+| 0.8 nozzle | 0.82 | 1.55 | 2.29 | 3.02 | 3.76 | 4.49 |
+
 | 카드의 특성 | 설정·재질 | 근거 |
 |---|---|---|
-| 서보 혼 비틀림, 외팔보 굽힘처럼 반복되는 큰 하중 | `wall_loops` 4–5, `sparse_infill_density` 25–40% gyroid·cubic, 하중이 층과 나란히 걸리게 눕힘 | 벽이 하중 대부분을 받는다. FDM 은 층 사이(Z)가 층 안보다 몇 배 약하다 |
-| 하중을 받는 일반 기능 부품(PLA) | `wall_loops` 4, `sparse_infill_density` 20–25% gyroid, `enable_support` 1(tree auto), `seam_position` back | 로봇 팔·마운트·그리퍼 부품에 써 온 값 |
-| 플라스틱에 직접 박는 self-tapping 나사 | 구멍 둘레가 벽으로 차게 `wall_loops` 3 이상(0.4 nozzle 에서 1.2 mm 이상) | 나사산이 infill 이 아니라 벽에 물려야 한다 |
+| 서보 혼 비틀림, 외팔보 굽힘처럼 반복되는 큰 하중 | `wall_loops` 4–5(1.6–2.1 mm), `sparse_infill_density` 25–40% gyroid·cubic, 하중이 층과 나란히 걸리게 눕힘 | 벽이 하중 대부분을 받는다. FDM 은 층 사이(Z)가 층 안보다 몇 배 약하다 |
+| 하중을 받는 일반 기능 부품(PLA) | `wall_loops` 4(1.6 mm), `sparse_infill_density` 20–25% gyroid, `enable_support` 1(tree auto), `seam_position` back | 로봇 팔·마운트·그리퍼 부품에 써 온 값 |
+| 플라스틱에 직접 박는 self-tapping 나사 | 구멍 둘레가 벽으로 차게 `wall_loops` 3 이상(1.2 mm 이상) | 나사산이 infill 이 아니라 벽에 물려야 한다 |
 | 압입 포켓·서보 자리·끼워맞춤 | `precise_outer_wall` 1, 그 면에 support·brim 이 닿지 않는 방향, 구멍 보정은 설계 clearance 와 맞춤 | 치수가 기능이다 |
-| 모터·조명 옆, 차 안처럼 50 °C 가까이 | PETG 이상(PLA profile 의 연화 온도 45 °C, PETG 60–70 °C) | 오래 데워진 PLA 는 하중 아래에서 처진다 |
-| 손에 쥐고 다루거나 떨어질 수 있는 부품 | 벽 4, infill 25%. 자주 떨어지면 PLA Tough+ 나 PETG | 충격은 벽과 인성이 받는다 |
-| 덮개·외관·하중 없는 받침 | 벽 2–3, infill 15%, seam back 또는 aligned | system 기본(벽 2·15%)으로 충분 |
+| 모터·조명 옆, 차 안처럼 50 °C 가까이 | PETG 이상(PLA profile 의 연화 온도 45 °C, PETG 55 °C) | 오래 데워진 PLA 는 하중 아래에서 처진다 |
+| 손에 쥐고 다루거나 떨어질 수 있는 부품 | 벽 4(1.6 mm), infill 25%. 자주 떨어지면 PLA Tough+ 나 PETG | 충격은 벽과 인성이 받는다 |
+| 덮개·외관·하중 없는 받침 | 벽 2–3(0.8–1.2 mm), infill 15%, seam back 또는 aligned | system 기본(벽 2·15%)으로 충분 |
 | 나사산·스냅·노브 | `layer_height` 0.08, `sparse_infill_density` 100% (개체별) 또는 0.08mm High Quality 프로젝트 | 출력한 노브·너트·체결 부품이 그대로 맞았다 |
 | 스프링처럼 휘었다 돌아와야 하는 부품 | PETG | PLA 는 오래 휜 채로 두면 변형이 남는다 |
 | 옆면을 누르거나 옆 포켓에 끼우는 부품 | lightning 금지. cubic·gyroid | lightning 은 윗면만 받쳐서 마커 큐브가 타일을 누를 때 부러졌다 |
 | 키 크고 바닥이 좁은 부품 | `brim_type` outer_only, `brim_width` 3–10, `brim_object_gap` 0 | 높이 99 mm·바닥 1.1 cm² 인 그리퍼 jaw 는 brim 없이 넘어졌다 |
 | 끼워맞춤 면이 바닥에 닿는 부품·타일 | `brim_type` no_brim | brim 이 끼워맞춤 면을 망친다 |
-| 1–2 mm 얇은 판(타일) | `wall_loops` 2 (개체별) | 1.4 mm 마커 타일 |
+| 1–2 mm 얇은 판(타일) | `wall_loops` 2(0.8 mm, 개체별) | 1.4 mm 마커 타일 |
 | support 가 필요 없는 부품 | `enable_support` 0 (개체별) | 전역 support 가 불필요한 흔적을 남긴다 |
 | 나사 머리 자리(counterbore) 바닥 | `counterbore_hole_bridging` partiallybridge | counterbore 바닥 bridge 가 support 없이 선다 |
 | 빨리·가볍게(형상 유지 검사용) | `layer_height` 0.28 또는 0.24 Standard, infill 5–10% supportcubic, top 3 / bottom 2 | 40 mm 큐브 23분 → 15분(layer 가 가장 큰 효과) |
@@ -134,7 +157,7 @@ Project(
 - 구멍 보정: 설계에서 clearance 를 이미 준 부품은 `enable_circle_compensation`·
   `xy_hole_compensation` 을 기본 0 으로 둔다. 둘 다 켜면 이중 보정이 된다. 설계 치수 그대로 뽑아 맞추려면
   `enable_circle_compensation` 1 을 쓰고 tolerance test 로 확인한다.
-- 벽 6 겹·infill 50% 를 넘기면 warping 위험이 커진다(Wiki). 그 이상이 필요하면 재질을 바꾼다.
+- 벽 6 겹(0.4 nozzle 에서 2.5 mm)·infill 50% 를 넘기면 warping 위험이 커진다(Wiki). 그 이상이 필요하면 재질을 바꾼다.
 - `initial_layer_speed`(첫 층 속도)·`curr_bed_type`·`print_sequence`·`enable_prime_tower` 는 전역 전용이다. 한
   부품만 다르게 하려면 프로젝트를 나눈다.
 
@@ -153,7 +176,7 @@ Project(
 
 이미 만든 3MF 는 `scripts/review_3mf.py <file.3mf> ...` 로 읽는다. 이 도구는 GUI 가 쓰는 값을 보여 준다. GUI 와
 같은 방식(system profile + 바꾼 key + 개체 설정)으로 plate 마다 slice 한 시간·무게, 개체마다 크기·바닥 면적·실제 설정,
-그리고 flag 를 낸다. flag 는 미지원 plate, 개체에 둘 수 없는 key, mesh repair, 좁은 바닥 + 좁은 brim, support 를 끈
+그리고 flag 를 낸다. flag 는 미지원 plate, 다른 기종의 preset, 그 filament 를 못 쓰는 extruder, 개체에 둘 수 없는 key, mesh repair, 좁은 바닥 + 좁은 brim, support 를 끈
 개체의 아래로 향한 면이다.
 
 도구는 숫자만 낸다. 설정이 맞는지는 부품 카드로 판단한다.
@@ -179,13 +202,14 @@ preset 으로 되돌려서 출력에는 문제가 없었지만, 파일만으로 
 
 ## 6. 스킬 유지 규칙
 
-- 어느 리포에서든 `bambu3mf.py` 의 버그를 고치거나 범용 기능을 더하면 `templates/bambu3mf.py` 도 고치고, scratch 에서
-  `templates/make_3mf.py` 로 단일 PLA·PLA+PETG·2색 조립 개체 세 경우를 실제로 build 해 확인한다.
+- 이 스킬의 정본은 이 리포(GitHub `woolimi/bambu-3mf`)다. 고칠 것은 이 리포에서 고치고 여기서 검증한다. 다른 리포에
+  복사해 쓰던 `bambu3mf.py` 에서 버그를 고치거나 범용 기능을 더했으면 이 리포의 `templates/bambu3mf.py` 에 옮긴다.
+- `templates/`·`scripts/` 를 고치면 `python -m pytest tests` 를 실행하고(`numpy`·`pytest` 필요), 임시 디렉터리에서
+  `templates/make_3mf.py` 로 세 경우(단일 PLA, PLA+PETG, 2색 조립 개체)를 실제로 build 해 시간·무게를 고치기 전과 비교한다.
+- Bambu Studio 를 업데이트한 뒤에는 `python3 scripts/check_printers.py` 를 실행해 `docs/printers.md` 의 diff 를 본다. 실패했거나
+  시간·무게가 달라진 기종이 있으면 CLI 동작(assemble list, hotend 변형 key, `OBJECT_KEYS`)이나 profile 이 바뀐 것이다.
+  `references/print-settings.md` 의 표도 현재 profile 값과 다시 대조한다.
+- 확인 범위: Mac Bambu Studio 2.09.02.65 에서 machine profile 64개 전부 CLI build + slice. GUI 확인과 실물 출력은 P2S 0.4 만.
+  Linux 는 경로만 들어 있고 Windows 는 `Studio` 경로를 직접 넘겨야 하며, 두 OS 에서는 실행해 보지 않았다.
 - 새 재질·plate·부품 유형에서 얻은 기준값은 3절 표에 근거와 함께 추가한다.
-- Bambu Studio 를 올린 뒤에는 템플릿을 한 번 돌려 본다. CLI 동작(assemble list, 변형 key 목록, `OBJECT_KEYS`)이
-  바뀌었을 수 있다. 확인한 버전: Mac Bambu Studio 2.08.03.66.
-- 검증한 기종(0.4 nozzle, CLI build + slice): P2S·X1C·P1S·A1·A1 mini·H2S, nozzle 2개인 H2D·X2D(왼쪽·오른쪽 배정 포함).
-  GUI 확인과 실물 출력은 P2S 만. Ubuntu 는 경로만 들어 있고, Windows 는 `Studio` 경로를 직접 넘겨야 한다(둘 다 미검증).
-- Bambu Studio 를 올리면 `references/print-settings.md` 의 profile 표를 다시 뽑아 대조한다.
-- 이 스킬은 GitHub `woolimi/bambu-3mf` 로 공개돼 있다. 고치면 `~/vault/scripts/publish-skill.sh bambu-3mf "<영어 커밋 메시지>"` 로
-  공개 리포에 반영한다. 특정 프로젝트 이름·경로·비공개 자료(Academy 강좌 본문 등)는 넣지 않는다.
+- 공개 리포이므로 특정 프로젝트 이름·경로·비공개 자료는 넣지 않는다.

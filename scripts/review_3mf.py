@@ -3,12 +3,13 @@
 
 The GUI takes a project's process as its system preset plus the keys listed as changed, so that is what is
 reported here, with each object's own settings over it and the shape each object stands on the bed with. Flags
-mark what the GUI accepts without a word but should be looked at: a plate the printer does not take, keys an
-object cannot hold, repaired meshes, a tall part on a small footprint with a narrow brim, support off over
+mark what the GUI accepts without a word but should be looked at: a plate the printer does not take, a preset
+made for another printer, a filament on a nozzle that cannot print it, keys an object cannot hold, repaired meshes, a tall part on a small footprint with a narrow brim, support off over
 downward faces. The slice is the GUI's: the system printer, process and filaments, flattened, with the listed
 changes on top - so its times and weights stand even for a project whose own settings hold the command line's
-defaults. On a plate of two filaments or more the purge can come out apart from the GUI's (a slice of the same
-2-colour tile: 11 min 1.7 g here, 13 min 2.3 g sliced as written); its time is a guide.
+defaults. The command line turns the prime tower off when it is handed settings, so a plate of two filaments or
+more comes out short of the GUI's by its tower (a slice of the same 2-colour tile: 11 min 1.7 g here, 13 min 2.3 g
+sliced as written); its time is a guide.
 
     python3 review_3mf.py project.3mf [more.3mf ...] [--json]
 
@@ -144,8 +145,9 @@ def sliced(path: Path, studio: b.Studio, printer: str, base: str, changed: dict,
         (work / "m.json").write_text(json.dumps(machine))
         (work / "p.json").write_text(json.dumps(process))
         files = []
-        for i, f in enumerate(filaments):
-            (work / f"f{i}.json").write_text(json.dumps(b.flattened(studio, "filament", f)))
+        profiles = [b.flattened(studio, "filament", f) for f in filaments]
+        for i, profile in enumerate(profiles):
+            (work / f"f{i}.json").write_text(json.dumps(profile))
             files.append(str(work / f"f{i}.json"))
         run = b.run(studio, ["--load-settings", f"{work / 'm.json'};{work / 'p.json'}",
                              "--load-filaments", ";".join(files), "--slice", "0",
@@ -154,12 +156,14 @@ def sliced(path: Path, studio: b.Studio, printer: str, base: str, changed: dict,
             why = [ln.split("]")[-1].strip() for ln in (run.stdout + run.stderr).splitlines()
                    if "rror" in ln or "can't" in ln]
             return {"ok": False, "why": why[-4:]}
-        info = zipfile.ZipFile(work / "s.3mf").read("Metadata/slice_info.config").decode()
+        with zipfile.ZipFile(work / "s.3mf") as z:
+            info = z.read("Metadata/slice_info.config").decode()
     out = []
     for body in re.findall(r"<plate>(.*?)</plate>", info, re.S):
         get = lambda k: (re.search(rf'key="{k}" value="([^"]*)"', body) or [None, ""])[1]  # noqa: E731
         out.append({"plate": get("index"), "minutes": round(int(get("prediction") or 0) / 60),
                     "grams": float(get("weight") or 0), "support": get("support_used"),
+                    "nozzles": b.filament_nozzles(body), "misplaced": b.misplaced(body, machine, profiles),
                     "warnings": re.findall(r'<warning msg="([^"]*)"', body)})
     return {"ok": True, "plates": out}
 
@@ -170,23 +174,24 @@ def review(path: Path, studio: b.Studio) -> dict:
     ms = z.read("Metadata/model_settings.config").decode()
     printer = cfg["printer_settings_id"]
     base = cfg["print_settings_id"]
-    if not (studio.profiles / "process" / f"{base}.json").is_file():
+    if base not in b.presets(studio, "process"):
         base = (cfg.get("inherits_group") or [base])[0] or base
     filaments = cfg.get("filament_settings_id") or []
     listed = [k for k in ((cfg.get("different_settings_to_system") or [""])[0] or "").split(";") if k]
     system = b.flattened(studio, "process", base)
     changed = {k: cfg[k] for k in listed if k in cfg and k not in b.PROFILE_META and k != "compatible_printers"}
     machine = b.flattened(studio, "machine", printer)
-    model = studio.profiles / "machine" / f"{machine.get('printer_model', '')}.json"
-    refused = json.loads(model.read_text()).get("not_support_bed_type", "") if model.is_file() else ""
     bed = cfg.get("curr_bed_type", "Cool Plate")
     heat_key = b.BED_HEAT.get(bed, "")
     heats = [str(b.flattened(studio, "filament", f).get(heat_key, ["?"])[0]) for f in filaments]
     flags = []
     if set(listed) - set(changed):
         flags.append(f"listed as changed but not settings: {sorted(set(listed) - set(changed))}")
-    if bed in refused.split(";"):
+    if bed in b.refused_beds(studio, machine):
         flags.append(f"plate {bed!r}, which {printer} does not take; the bed would heat to {heats} °C")
+    for kind, name in [("process", base), *(("filament", f) for f in filaments)]:
+        if not b.fits(studio, kind, name, printer):
+            flags.append(f"{kind} preset {name} is not one for {printer}")
     for f, h in zip(filaments, heats):
         if h in ("0", "?"):
             flags.append(f"{f} does not stick to the {bed}")
@@ -221,11 +226,14 @@ def review(path: Path, studio: b.Studio) -> dict:
         if o["settings"]["sparse_infill_pattern"] == "lightning":
             flags.append(f"{o['name']}: lightning infill holds only the top")
     names = {o["id"]: o["name"] for o in objs}
+    result = sliced(path, studio, printer, base, changed, filaments, cfg)
+    for p in result.get("plates", []):
+        flags += [f"plate {p['plate']}: {m}" for m in p.pop("misplaced")]
     return {"file": str(path), "printer": printer, "process": base, "filaments": filaments,
             "colours": cfg.get("filament_colour"), "bed": bed, "bed_heat": heats, "changed": changed,
             "changed_to_system_value": [k for k in changed if values(system.get(k)) == values(changed[k])],
             "plates": plates(ms, names), "objects": objs, "flags": flags,
-            "slice": sliced(path, studio, printer, base, changed, filaments, cfg)}
+            "slice": result}
 
 
 def show(r: dict) -> None:
@@ -238,6 +246,8 @@ def show(r: dict) -> None:
     for pl in r["plates"]:
         s = sl.get(pl["plate"], {})
         t = f"{s['minutes'] // 60} h {s['minutes'] % 60:02d} min, {s['grams']:.1f} g" if s else "not sliced"
+        if len(set(s.get("nozzles", {}).values())) > 1:
+            t += " (" + ", ".join(f"f{i} nozzle {n}" for i, n in sorted(s["nozzles"].items())) + ")"
         print(f"  plate {pl['plate']} {pl['name']!r}: {t}{' ' + str(s['warnings']) if s.get('warnings') else ''}")
         for name in pl["objects"]:
             o = next(x for x in r["objects"] if x["name"] == name)

@@ -18,8 +18,8 @@ from bambu3mf import Filament, Part, Plate, Project, Studio, build, report  # no
 from config import SETTINGS  # noqa: E402
 
 STUDIO = Studio(SETTINGS.studio, SETTINGS.studio_profiles)
-PLA = Filament("Bambu PLA Basic @BBL P2S", "#FFFFFF")
-# functional parts: four walls take the load before the infill does; gyroid holds every way
+PLA = Filament("Bambu PLA Basic", "#FFFFFF")
+# functional parts: four walls (1.6 mm at a 0.4 nozzle) take the load before the infill does; gyroid holds every way
 PROCESS = {"wall_loops": "4", "sparse_infill_density": "20%", "sparse_infill_pattern": "gyroid",
            "enable_support": "1", "seam_position": "back"}
 
@@ -49,7 +49,7 @@ def tiles() -> Project:
             Part(stl("tile_white"), filament=1, together=1, at=(128.0, 128.0)),
             Part(stl("tile_black"), filament=2, together=1, at=(128.0, 128.0)),
         ], tower=(30.0, 180.0))],
-        filaments=[PLA, Filament("Bambu PLA Basic @BBL P2S", "#000000")],
+        filaments=[PLA, Filament("Bambu PLA Basic", "#000000")],
         process={"brim_type": "no_brim"})
 
 

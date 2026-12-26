@@ -8,7 +8,8 @@ weight of every plate. Bambu Studio's own command line writes, checks and slices
 command line writes 500 mm/s² acceleration, filament density 0 and a Cool Plate into the file; the skill flattens the
 system profiles first so it does not.
 
-Built for the **Bambu Lab P2S**; also builds and slices for the X1 Carbon, P1S, A1, A1 mini, H2S, H2D and X2D.
+Built for the **Bambu Lab P2S**; also builds and slices for every other printer and nozzle size Bambu Studio ships.
+Name the printer and the materials, and it finds the presets.
 
 Checking a 3MF you already have needs no Claude: `python3 scripts/review_3mf.py part.3mf` prints the settings the
 GUI will print with, flags what to look at, and slices it.
@@ -19,16 +20,18 @@ left in English. The Python module and its docstrings are in English.
 ## What it does
 
 - **Projects from real profiles.** The system profiles (`inherits` chain and `include` templates) are flattened
-  and narrowed to the printer's own hotend before they go to the CLI. The project file then carries the printer's
+  before they go to the CLI. The project file then carries the printer's
   real start G-code, speeds and filament data. Studio's CLI otherwise falls back to its defaults: 500 mm/s²
   acceleration, filament density 0, Cool Plate.
 - **Settings the GUI keeps.** Changed process keys are listed in `different_settings_to_system`, so Bambu Studio
   shows them as changes on top of the system preset instead of resetting them.
 - **Per-part control.** Orientation (`down`, `turn`), per-object settings, multi-part / multi-colour objects,
-  fixed or arranged placement, the prime tower position, and the left or right nozzle on two-nozzle printers.
+  fixed or arranged placement, the prime tower position, and the nozzle each filament runs
+  through on printers with more than one.
 - **Checks before writing.** The build stops if the studio repaired or dropped triangles, if a global-only key was
-  set on an object, if a process key is misspelled, if a filament cannot stick to the chosen plate, or if a plate
-  does not slice. On success it prints each plate's time, weight and filament length.
+  set on an object, if a process key is misspelled, if a filament cannot stick to the chosen plate, if the printer
+  does not take that plate, or if a plate does not slice. On success it prints each plate's time,
+  weight and filament length.
 - **Settings from what each part does.** Before any setting, each part gets a card: what it carries, how it is
   loaded, what mates with it (self-tapping screws, press-fit pockets, snaps, faces on the bed), and where it works
   (heat, outdoors, in the hand). Material, walls, infill, support, brim and orientation follow from the card.
@@ -36,8 +39,8 @@ left in English. The Python module and its docstrings are in English.
   of thumb are in `references/print-settings.md`.
 - **Review of existing projects.** `scripts/review_3mf.py` reads any `.3mf` the way the GUI does: the system
   preset plus the listed changes, each object's own settings and footprint, and a slice with the flattened
-  system profiles. It flags plates the printer does not take, keys an object cannot hold, repaired meshes,
-  tall parts on narrow brims, and support turned off over downward faces.
+  system profiles. It flags plates the printer does not take, presets of another printer, keys an object
+  cannot hold, repaired meshes, tall parts on narrow brims, and support turned off over downward faces.
 - **Internals.** Project-file structure, the CLI's assemble list, and the pitfalls found on the way are in
   `references/3mf-internals.md`.
 
@@ -63,8 +66,8 @@ git clone https://github.com/woolimi/bambu-3mf ~/.claude/skills/bambu-3mf
 ```
 
 Requirements:
-- Bambu Studio. Tested with 2.08.03 on macOS. On Linux, extract the AppImage with `--appimage-extract`.
-- Python 3.9+ with `numpy`.
+- Bambu Studio. Tested with 2.09.02 on macOS. On Linux, extract the AppImage with `--appimage-extract`.
+- Python 3.10+ with `numpy`.
 
 ## Use
 
@@ -93,20 +96,43 @@ project = Project(
         Part(Path("print/bracket.stl"), down=(0, 0, -1)),
         Part(Path("print/jaw.stl"), down=(1, 0, 0), params={"brim_type": "outer_only", "brim_width": "5"}),
     ])],
-    filaments=[Filament("Bambu PLA Basic @BBL P2S", "#FFFFFF")],
+    filaments=[Filament("Bambu PLA Basic", "#FFFFFF")],
     process={"wall_loops": "4", "sparse_infill_density": "20%", "sparse_infill_pattern": "gyroid"},
 )
 out = Path("print/parts.3mf")
 report(out, project, build(project, studio, out))
 ```
 
-The defaults are a P2S with a 0.4 mm nozzle, `0.20mm Standard @BBL P2S` and the Textured PEI plate. Set `printer`,
-`base_process` and the filament presets for another printer.
+The defaults are a P2S with a 0.4 mm nozzle, its default process (`0.20mm Standard @BBL P2S`) and the Textured PEI
+plate. For another printer set `printer`, by its machine profile's name (`"Bambu Lab A1 mini 0.6 nozzle"`): the process
+is that profile's default, and a material such as `"Bambu PETG HF"` becomes the filament preset that lists the printer
+as compatible. Whole preset names are taken as they are.
 
-| Tested (0.4 nozzle, build and slice through the CLI) | Notes |
-|---|---|
-| P2S, X1 Carbon, P1S, A1, A1 mini, H2S | single nozzle |
-| H2D, X2D | two nozzles; `Filament(..., nozzle="left" / "right")` assigns each filament, or leave all empty for the studio's choice |
+| Printer, with a 0.2, 0.4, 0.6 or 0.8 nozzle | Nozzles, and what `Filament(..., nozzle=)` takes | Plates it refuses |
+|---|---|---|
+| A1, P1P, P1S, X1, X1 Carbon, X1E | one nozzle | - |
+| A1 mini | one nozzle | Engineering Plate, Cool Plate |
+| A2L, H2S, P2S | one nozzle | Cool Plate |
+| H2C | left, and six nozzles changed on the right; `"left"`, `"right"` or 0 to 6 | High Temp Plate, Cool Plate |
+| H2D, H2D Pro, X2D | `nozzle="left"` or `"right"` | Cool Plate |
+| H3C | nine nozzles changed, eight of them Standard (all nine at 0.2); 0 to 7 (to 8 at 0.2) | High Temp Plate, Cool Plate |
+| P3C | seven nozzles changed; 0 to 6 | High Temp Plate, Cool Plate |
+
+Leave `nozzle` out and the studio shares the filaments out. All 64 machine profiles of Bambu Studio 2.09.02 build and
+slice through the CLI; [docs/printers.md](docs/printers.md) has each one's presets, time and weight. Run
+`python3 scripts/check_printers.py` after a Studio upgrade to write it again.
+
+The same loop count is a different wall at each nozzle size (default process, mm):
+
+| `wall_loops` | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|
+| 0.2 nozzle | 0.42 | 0.62 | 0.82 | 1.01 |
+| 0.4 nozzle | 0.83 | 1.23 | 1.64 | 2.05 |
+| 0.6 nozzle | 1.18 | 1.73 | 2.29 | 2.84 |
+| 0.8 nozzle | 1.55 | 2.29 | 3.02 | 3.76 |
+
+The CLI gives a project Standard nozzles only, so a filament that prints through another kind alone (2.85 mm TPU on the
+H3C and P3C, TPU 85A on a 0.4 mm H2D) stops the build with a message.
 
 Opened in the GUI and printed: P2S only. macOS is tested; Linux paths are built in (extracted AppImage) and Windows
 needs the studio's paths passed in; neither has been run yet.

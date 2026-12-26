@@ -1,7 +1,7 @@
 # Bambu Studio 3MF 내부 구조와 CLI
 
 공식 문서에는 3MF 안의 설정 파일 형식이 없다. 기준은 BambuStudio 소스(`src/libslic3r/Format/bbs_3mf.cpp`,
-`PresetBundle.cpp`, `PrintConfig.cpp`)와 Mac Bambu Studio 2.08.03 CLI 실험이다.
+`PresetBundle.cpp`, `PrintConfig.cpp`)와 Mac Bambu Studio 2.08.03·2.09.02 CLI 실험이다.
 
 ## Zip 구성
 
@@ -102,7 +102,7 @@ hotend 변형: P2S profile 은 hotend 종류(Direct Drive Standard / High Flow /
 쓴다(`*_extruder_variant` 가 목록, 첫 값이 Standard). 평탄화한 그대로 넘겨도 단일·다색 plate 모두 slice 되고, GUI 는 프린터의
 `nozzle_volume_type` 으로 값을 고른다. 표의 값을 읽을 때는 각 list 의 첫 값이 표준 hotend 값이다.
 
-## nozzle 이 둘인 기종 (H2D·X2D)
+## nozzle 이 둘인 기종 (H2D·H2D Pro·X2D)
 
 - nozzle 번호는 1 이 왼쪽, 2 가 오른쪽이다. machine profile 의 `extruder_printable_area` 에서 1번은 bed 왼쪽 끝까지, 2번은
   오른쪽 끝까지 닿고, H2D 의 TPU 전용 변형(`Direct Drive TPU High Flow`)은 2번에만 있다. slice 결과 `slice_info.config` 의
@@ -117,12 +117,33 @@ hotend 변형: P2S profile 은 hotend 종류(Direct Drive Standard / High Flow /
 - `inherits` 만 적은 preset 으로 export 하면 slice 는 되지만 CLI 가 H2D 를 불러오지 못하고 nozzle 1개짜리 일반 기본값
   (start G-code `G28` 한 줄)으로 만든다.
 
+## nozzle 을 갈아 끼우는 기종 (H2C·H3C·P3C)
+
+- machine profile 의 `extruder_max_nozzle_count` 는 extruder 하나에 들어가는 nozzle 수를 extruder 순서대로 적은 목록이다. H2C 는
+  `["1", "6"]`, H3C 는 `["9"]`, P3C 는 `["7"]` 이다. nozzle 번호는 extruder 순서로 0부터 매긴다. H2C 는 0번이 왼쪽 extruder 의
+  nozzle 이고 1–6번이 오른쪽 extruder 의 nozzle 이다.
+- H3C 의 0.4·0.6·0.8 profile 은 nozzle 아홉 개 중 여덟 번째가 2.85 mm TPU 용 `TPU285` 다. `extruder_nozzle_stats` 에
+  `Standard#8|TPU285#1` 로 적으면 CLI 는 `Standard#8` 만 남기고 그 여덟 개에 0–7번을 매긴다. TPU285 nozzle 에만 쓸 수 있는 filament 도 CLI 는 Standard
+  nozzle 로 slice 하기 때문에, 그런 filament 가 있으면 `bambu3mf` 가 build 를 멈춘다.
+- `filament_map_mode` 가 `"Nozzle Manual"` 이면 `filament_nozzle_map` 의 번호대로 slice 한다. plate 의
+  `filament_map_mode` 에도 `"Nozzle Manual"` 을 적어야 한다. 적지 않으면 `Auto For Flush` 로 돌아간다.
+- `filament_nozzle_map` 의 번호가 `filament_map` 의 extruder 와 어긋나면 "Nozzle assignment error" 로 멈춘다. H2D·H2D Pro 에
+  `"Nozzle Manual"` 을 쓰면 "Nozzle Manual mode not supported" 로 멈춘다.
+- 같은 extruder 안에서는 번호가 어느 filament 끼리 nozzle 을 같이 쓰는지만 정한다. H3C 에서 6·7번과 7·8번(`Standard#9`)으로 slice 한 G-code 는 설정
+  주석을 빼면 같다.
+- H2C 에 `"Manual"` 을 쓰면 extruder 만 정해지고 오른쪽의 어느 nozzle 을 쓸지는 studio 가 고른다.
+- 배정 결과는 `slice_info.config` 에서 읽는다. `<nozzle>` 의 `id` 가 쓴 nozzle 의 번호이고, 각 `<filament>` 의 `group_id` 가 같은
+  번호를 가리킨다.
+- 두 filament 를 서로 다른 nozzle 에 배정하면 purge 가 줄어든다. H3C 0.4 로 2색 타일을 slice 하면 같은 nozzle 을 쓸 때
+  4.47 g 이고, nozzle 을 나눠 쓰면 4.12 g 이다.
+
 ## 함정 모음
 
 | 증상 | 원인 | 대응 |
 |---|---|---|
 | GUI 가 "support 없음, 벽 2" 같은 기본값을 보여 줌 | 바꾼 key 가 `different_settings_to_system` 에 없음 | 바꾼 process key 를 0번 칸에 적는다 |
 | CLI slice 시간이 실제의 2.5배, 무게 0 g | 평탄화하지 않은 profile 로 export | 평탄화 |
+| 이름으로 고른 preset 이 기종에 안 맞음 | `@BBL …` 꼬리가 기종과 다름, filament 파일이 `P1P/` 같은 하위 폴더에 있음, 파일 이름의 `/` 가 빈칸 | profile 의 `name` 으로 찾고 `compatible_printers` 로 거른다 |
 | P2S 프로젝트가 Cool Plate | `curr_bed_type` 기본값 | 지정 |
 | 부품이 plate 를 넘쳐 새 plate 로 감 | CLI 기본 bed 200 mm(평탄화하지 않은 machine) 또는 arranger 의 남은 부품 처리 | 평탄화한 machine 은 256×256 이 들어간다. plate 별 배치는 assemble list |
 | filament 2개 plate 가 "gcode unprintable error_code 4" | 고정 배치 plate 의 prime tower 가 bed 밖(기본 165, 250) | `wipe_tower_x/y` 지정(`Plate.tower`) |
