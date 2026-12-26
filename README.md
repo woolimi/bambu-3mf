@@ -73,6 +73,8 @@ Or as a plain skill:
 git clone https://github.com/woolimi/bambu-3mf ~/.claude/skills/bambu-3mf
 ```
 
+It is also listed on [Agensi](https://agensi.io/skills/make-a-bambu-studio-3mf-from-stl-files) as "Make a Bambu Studio 3MF from STL Files", free of charge.
+
 Requirements:
 - Bambu Studio. Tested with 2.09.02 on macOS. On Linux, extract the AppImage with `--appimage-extract`.
 - Python 3.10+ with `numpy`.
