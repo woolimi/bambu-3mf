@@ -160,6 +160,13 @@ H3C and P3C, TPU 85A on a 0.4 mm H2D) stops the build with a message.
 Opened in the GUI and printed: P2S only. macOS is tested; Linux paths are built in (extracted AppImage) and Windows
 needs the studio's paths passed in; neither has been run yet.
 
+## Marketplace package
+
+`python3 scripts/build_agensi.py` writes a package of three files into `dist/agensi/` for the Agensi marketplace, where
+each script runs alone: `make_3mf.py` (a project from a JSON definition) and `review_3mf.py`, with `bambu3mf.py`
+written into both, and their `SKILL.md`. `LISTING.md`, a draft of the listing, lands beside them and is not uploaded.
+The sources are in `agensi/`.
+
 ## Related
 
 [print-part-design](https://github.com/woolimi/print-part-design) comes before this skill: a browser 3D viewer for
