@@ -1,5 +1,6 @@
 """The Agensi package: what goes into each script, what it says when something is missing, and a project made and
 reviewed by the scripts alone."""
+import argparse
 import ast
 import importlib.util
 import json
@@ -50,7 +51,7 @@ def statements(source):
     """Each named top-level statement's source, from its decorators on."""
     lines, out = source.splitlines(), {}
     for node in ast.parse(source).body:
-        names = [node.name] if hasattr(node, "name") else [t.id for t in getattr(node, "targets", [])]
+        names = g.defined(node)
         first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
         out.update({n: "\n".join(lines[first - 1:node.end_lineno]) for n in names})
     return out
@@ -83,7 +84,7 @@ def test_the_package_keeps_to_the_marketplaces_rules(package):
     for text in ((package / n).read_text() for n in ("SKILL.md", "LISTING.md")):
         assert not re.search(r"https?://|github|woolimi", text, re.I)
     for name in SCRIPTS:
-        assert not re.search(r"https?://(?!schemas\.)|github|import (bambu3mf|locate|review_3mf)\b",
+        assert not re.search(r"https?://(?!schemas\.)|github|references/|import (bambu3mf|locate|review_3mf)\b",
                              (package / name).read_text(), re.I)
 
 
@@ -273,6 +274,46 @@ def test_the_scripts_alone_make_and_review_a_project(package, studio, parts, pri
     review = json.loads(seen.stdout)
     assert (review["printer"], review["changed"]) == (name, {"wall_loops": "4"})
     assert review["slice"]["ok"] and len(review["objects"]) == 3
+
+
+def prism(outline, triangles, depth):
+    """An (x, z) outline that runs counterclockwise, and its triangles, drawn out along +y."""
+    near, far = ([(x, y, z) for x, z in outline] for y in (0, depth))
+    sides = [t for i in range(len(outline)) for j in [(i + 1) % len(outline)]
+             for t in ((near[i], near[j], far[j]), (near[i], far[j], far[i]))]
+    return np.array([[near[i] for i in t] for t in triangles] + [[far[i] for i in t[::-1]] for t in triangles] + sides,
+                    float)
+
+
+# a post of 10 x 10 x 60 mm with an arm out to x = 40 on top
+ARM = prism([(0, 0), (10, 0), (10, 60), (40, 60), (40, 66), (0, 66)], [(0, 1, 2), (0, 2, 5), (2, 3, 4), (2, 4, 5)], 10)
+
+
+def test_the_scripts_alone_tell_risks_support_and_cost(package, studio, parts):
+    b.write_tris(ARM, parts / "arm.stl")
+    (parts / "arm.json").write_text(json.dumps({
+        "process": {"enable_support": True}, "parts": [{"stl": "arm.stl", "settings": {"brim_type": "no_brim"}}]}))
+    made = alone(package / "make_3mf.py", "arm.json", cwd=parts)
+    assert made.returncode == 0, made.stderr
+    prices = ("--spool-price", "20", "--hour-price", "0.5")
+    seen = alone(package / "review_3mf.py", "arm.3mf", *prices, cwd=parts)
+    assert seen.returncode == 0, seen.stderr
+    for text in (made.stdout, seen.stdout):
+        assert re.search(r"^ *! .*arm.*brim", text, re.M) and "arm: support" in text, text
+    assert re.search(r"^total: 0\.\d+", seen.stdout, re.M)
+    data = json.loads(alone(package / "review_3mf.py", "arm.3mf", "--json", *prices, cwd=parts).stdout)
+    [part] = data["slice"]["plates"][0]["parts"]
+    assert part["risks"] and sum(part["support"].values()) > 0 and part["under"] and data["cost"][0]["total"] > 0
+    wrong = alone(package / "review_3mf.py", "arm.3mf", "--spool-price", "-1", cwd=parts)
+    assert wrong.returncode == 2 and "Traceback" not in wrong.stderr
+
+
+def test_the_price_options_are_in_the_skill(package, review):
+    options = argparse.ArgumentParser(add_help=False)
+    review.price_options(options)
+    skill = (package / "SKILL.md").read_text()
+    for option in options._option_string_actions:
+        assert re.search(rf"{option}(?![\w-])", skill), option
 
 
 SETTINGS = "Metadata/project_settings.config"

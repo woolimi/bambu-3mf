@@ -1,6 +1,6 @@
 ---
 name: bambu-3mf
-description: 코드로 만든 STL 부품을 Bambu Lab 프린터(기본 P2S, Bambu Studio 에 든 모든 기종·nozzle)로 바로 뽑을 수 있는 Bambu Studio 프로젝트(.3mf)로 만든다. 부품마다 역할·하중·맞물림·환경을 정리한 부품 카드에서 재질(PLA·PETG·TPU·ABS·CF), plate, process preset, 부품별 설정(벽·infill·support·brim), 출력 방향, plate 배치를 Bambu Studio 번들 profile·Bambu Lab Wiki 근거로 정하고, Studio CLI 로 평탄화한 system profile 을 넣어 export → mesh·설정 검사 → plate 별 slice(시간·무게)까지 한 번에 돌린다. "3MF 만들어줘", "출력 파일 만들어줘", "Bambu Studio 프로젝트로", "바로 뽑을 수 있게", "슬라이스 설정 넣어줘", "필라멘트 뭐로 뽑아", "PETG 로 바꿔", "벽 늘려줘", "출력 시간 얼마나 걸려", "부품 수십 개 plate 로 나눠줘", "spool 몇 개 사야 해", "이 3MF 검토해줘", "설정 맞는지 봐줘", make_3mf·build_bambu_project 스크립트를 새로 만들거나 고칠 때, 이미 만든 3MF 를 검토할 때(scripts/review_3mf.py) 쓴다. 형상 정리·설계 뷰어·조립 검사는 print-part-design 스킬.
+description: 코드로 만든 STL 부품을 Bambu Lab 프린터(기본 P2S, Bambu Studio 에 든 모든 기종·nozzle)로 바로 뽑을 수 있는 Bambu Studio 프로젝트(.3mf)로 만든다. 부품마다 역할·하중·맞물림·환경을 정리한 부품 카드에서 재질(PLA·PETG·TPU·ABS·CF), plate, process preset, 부품별 설정(벽·infill·support·brim), 출력 방향, plate 배치를 Bambu Studio 번들 profile·Bambu Lab Wiki 근거로 정하고, Studio CLI 로 평탄화한 system profile 을 넣어 export → mesh·설정 검사 → plate 별 slice(시간·무게)까지 한 번에 돌린다. "3MF 만들어줘", "출력 파일 만들어줘", "Bambu Studio 프로젝트로", "바로 뽑을 수 있게", "슬라이스 설정 넣어줘", "필라멘트 뭐로 뽑아", "PETG 로 바꿔", "벽 늘려줘", "출력 시간 얼마나 걸려", "부품 수십 개 plate 로 나눠줘", "spool 몇 개 사야 해", "출력 원가 얼마야", "support 얼마나 들어가", "warping 날까", "이 3MF 검토해줘", "설정 맞는지 봐줘", make_3mf·build_bambu_project 스크립트를 새로 만들거나 고칠 때, 이미 만든 3MF 를 검토할 때(scripts/review_3mf.py) 쓴다. 형상 정리·설계 뷰어·조립 검사는 print-part-design 스킬.
 ---
 
 # bambu-3mf — Bambu Studio 출력 프로젝트 생성
@@ -13,13 +13,13 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 
 | 파일 | 역할 |
 |---|---|
-| `templates/bambu3mf.py` | 공용 모듈. `Project`·`Plate`·`Part`·`Filament`·`Studio` 를 받아 `build()` 가 export·검사·slice 를 한다. 부품이 많으면 `plan()` 이 plate 를 나눈다. 리포 `scripts/` 에 복사해 쓴다 |
+| `templates/bambu3mf.py` | 공용 모듈. `Project`·`Plate`·`Part`·`Filament`·`Studio` 를 받아 `build()` 가 export·검사·slice 를 한다. 부품이 많으면 `plan()` 이 plate 를 나누고, `cost()` 가 원가를 낸다. 리포 `scripts/` 에 복사해 쓴다 |
 | `templates/make_3mf.py` | 프로젝트별 정의 예시. `PROJECTS` 의 함수가 `Project` 를 돌려준다 |
 | `references/print-settings.md` | 재질별 P2S profile 값, 재질 고르기, plate, process 조정 방향, support, warping, 건조 |
 | `references/3mf-internals.md` | 3MF zip 구성, 설정 key, CLI 와 assemble list 형식, profile 평탄화, 함정 모음 |
 | `docs/printers.md` | 기종·nozzle 64개의 기본 process·filament preset 과 build·slice 결과 |
 | `scripts/check_printers.py` | 모든 기종을 build·slice 해 `docs/printers.md` 를 쓴다. Bambu Studio 를 업데이트한 뒤 실행한다 |
-| `scripts/review_3mf.py` | 기존 3MF 검토: GUI 가 쓸 설정, 개체별 설정·형상, flag, GUI 방식 slice 시간·무게 |
+| `scripts/review_3mf.py` | 기존 3MF 검토: GUI 가 쓸 설정, 개체별 설정·형상, flag, support, GUI 방식 slice 시간·무게, 원가 |
 
 ## 1. 세팅 절차
 
@@ -136,6 +136,42 @@ report_stock(stock(*built))
 - `verify(out, items)` 는 3MF 를 다시 읽어 부품과 filament 의 조합마다 개수를 `items` 와 맞춰 본다. 모자라거나 남는
   부품마다 한 줄씩 적은 목록을 돌려주고, 다 맞으면 빈 목록을 돌려준다.
 
+### 출력 전에 알리는 것
+
+`report()` 는 plate 마다 아래 두 가지를 같이 찍는다. 값은 `Sliced.parts` 에 부품마다 하나씩 들어 있는 `Made` 에서 읽을 수 있다.
+
+- **들뜸과 넘어짐** (`!` 로 시작하는 줄, `Made.risks`). 바닥에 비해 키가 큰 부품, 수축하는 재질로 길게 뽑는 부품, 첫 층이 너무 작은
+  부품을 부품 이름, 수치, 고칠 방법과 함께 적는다. `auto_brim` 이 넣은 brim 의 폭은 slice 결과에서 재서
+  판정한다. 기준값과 출처는 `references/print-settings.md` "넘어짐·warping" 에 있다. build 는 멈추지 않으므로, 이 줄이 나오면
+  사용자에게 그대로 알리고 설정을 고쳐 다시 build 한다. 끼워맞춤 면이 바닥에 닿아 brim 을 쓸 수 없는 부품이면 출력 방향을 바꾼다.
+- **support** (`Made.support`·`on_bed`·`on_part`·`under`). support 무게, support 가 bed 와 부품 중 어디에 서는지, 부품의 어느 면에 닿는지를
+  적는다. 좌표는 눕히기 전 원본 STL 의 좌표(mm)이고 1 mm 안팎의 오차가 있다. 끼워맞춤 면이나 보이는 면이 `holds up`·`stands on` 에 있으면
+  사용자에게 알린다. 더 나은 방향이나 설정을 찾아 주지는 않는다.
+
+### 원가
+
+`cost()` 는 `build()` 가 돌려준 slice 결과로 plate 와 부품의 원가를 낸다. `stock()` 처럼 `(project, slices)` 를 여러 개 받으므로
+`plan()` 으로 만든 프로젝트를 한꺼번에 넣을 수 있다. 통화는 정해져 있지 않고, 넣은 가격의 통화로 나온다. 가격은 사용자에게 묻고 추측하지 않는다.
+
+```python
+report_cost(cost(*built, spool_price={"Bambu PETG Basic": 25, "Bambu PLA Basic": 20},
+                 watts=150, kwh_price=0.3, hour_price=0.5, failure=0.05, margin=0.3))
+```
+
+| `cost()` 인자 | 기본값 | 뜻 |
+|---|---|---|
+| `spool_price` | 없음 | spool 하나의 가격. 숫자 하나면 모든 filament 에 쓰고, 재질 이름별 dict 도 받는다. 가격이 없는 재질은 0 으로 두고 이름을 알린다 |
+| `spool` | 1000 g | spool 하나의 무게 |
+| `watts`, `kwh_price` | 없음 | 출력 중 평균 소비 전력(W)과 전기 요금(1 kWh). 둘 중 하나만 주면 멈춘다 |
+| `hour_price` | 없음 | 기계를 한 시간 돌리는 비용(감가·정비) |
+| `failure` | 0 | 실패로 버릴 몫. 0.05 면 재료·전기·기계 비용을 합한 금액에 5% 를 더한다 |
+| `margin` | 0 | 실패 몫까지 더한 금액에 다시 더하는 비율. 0.3 이면 30% 를 더한다 |
+| `start` | 2 g | plate 마다 filament 를 넣을 때 버리는 양. `stock()` 과 같은 값이다 |
+
+부품의 재료비는 자기 무게(support·brim 포함)만큼 매긴다. 시작 purge 와 prime tower 의 비용은 그 filament 를 쓰는 부품끼리
+사용 무게의 비율로 나누고(어느 부품에도 쓰지 않은 filament 는 시간 비율), plate 의 시간은 부품마다 노즐이 움직인 시간의 비율로 나눈다. 그래서 부품 원가를 더하면 plate 원가가 된다. 시간 비율은 설정 속도로만 계산하므로
+가감속이 빠진 어림값이다.
+
 ## 2. 설정 결정 순서
 
 설정은 부품이 하는 일에서 나온다. 같은 PLA 브래킷이라도 서보 비틀림을 받는 것과 보드를 얹기만 하는 것은 벽 수·방향·
@@ -227,8 +263,12 @@ report_stock(stock(*built))
 
 이미 만든 3MF 는 `scripts/review_3mf.py <file.3mf> ...` 로 읽는다. 이 도구는 GUI 가 쓰는 값을 보여 준다. GUI 와
 같은 방식(system profile + 바꾼 key + 개체 설정)으로 plate 마다 slice 한 시간·무게, 개체마다 크기·바닥 면적·실제 설정,
-그리고 flag 를 낸다. flag 는 미지원 plate, 다른 기종의 preset, 그 filament 를 못 쓰는 extruder, 개체에 둘 수 없는 key, mesh repair, 좁은 바닥 + 좁은 brim, support 를 끈
-개체의 아래로 향한 면이다.
+그리고 flag 를 낸다. flag 는 미지원 plate, 다른 기종의 preset, 그 filament 를 못 쓰는 extruder, 개체에 둘 수 없는 key, mesh repair, 들뜨거나 넘어질 수 있는 부품, support 를 끈
+개체의 아래로 향한 면이다. support 가 있는 부품은 support 의 무게와 support 가 닿는 면도 적는데, 좌표는 그 3MF 에 넣은 원본 파일의 좌표다. `bambu3mf` 로
+만든 3MF 라면 눕힌 뒤의 좌표(바닥 z 0, footprint 중심 x·y 0)가 된다.
+
+`--spool-price 20`(재질별이면 `--spool-price "Bambu PLA Basic=20"` 을 여러 번), `--watts`·`--kwh-price`, `--hour-price`, `--failure`,
+`--margin` 을 주면 원가도 낸다.
 
 도구는 숫자만 낸다. 설정이 맞는지는 부품 카드로 판단한다.
 1. 개체 목록으로 부품마다 카드를 만든다(2절 0단계).

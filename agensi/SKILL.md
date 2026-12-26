@@ -1,41 +1,33 @@
 ---
 name: bambu-3mf
-description: Make a Bambu Studio project (.3mf) from STL files, or review one. Use when someone wants to turn STL parts into a 3MF for a Bambu Lab printer, slice an STL, get the print time and filament weight, pick material, walls, infill, supports, brim or orientation for a 3D printed part, put several parts or colours on a plate, or check the print settings of an existing 3MF. Works with every Bambu Lab printer (P2S, P1S, P1P, X1C, X1E, A1, A1 mini, A2L, H2S, H2D, H2C, H3C, P3C, X2D). Needs Bambu Studio on the same computer.
-version: 1.0.0
+description: Make a Bambu Studio project (.3mf) from STL files, or review one. Use when someone wants to turn STL parts into a 3MF for a Bambu Lab printer, slice an STL, get the print time, filament weight or cost, pick material, walls, infill, supports, brim or orientation for a 3D printed part, put several parts or colours on a plate, or check the print settings of an existing 3MF. Works with every Bambu Lab printer (P2S, P1S, P1P, X1C, X1E, A1, A1 mini, A2L, H2S, H2D, H2C, H3C, P3C, X2D). Needs Bambu Studio on the same computer.
+version: 1.1.0
 ---
 
 # Bambu Studio 3MF from STL
 
 - Writes a Bambu Studio project (`.3mf`) from STL parts, with the printer's own start G-code, speeds and filament data.
 - Chooses material, walls, infill, supports, brim and orientation from what each part has to do.
-- Slices every plate and reports its print time, weight and filament length.
-- Stops, and says what to change, when a mesh, a setting, a plate or a material would not print as asked.
-- Reviews an existing `.3mf`: the settings it will really print with, what looks wrong, and its time and weight.
+- Slices every plate and reports its time and weight.
+- Names parts likely to lift off the bed or fall over, and what support each part takes and touches.
+- Prices plates and parts from the person's own prices.
+- Reviews an existing `.3mf`: the settings it will really print with and what looks wrong.
 
-## When to use it
-
-- "Make a 3MF of these STLs", "slice this STL for my A1 mini", "how long will this take and how much filament?"
-- "Which filament and settings should I print this bracket with?"
-- "Check the settings in this 3MF before I print it."
-
-It does not design or change shapes, and it does not send anything to a printer. The person opens the `.3mf` in Bambu
-Studio, looks at the preview and prints from there.
+It does not change shapes or send anything to a printer. The person opens the `.3mf` in Bambu Studio and prints from there.
 
 ## What it needs
 
-- Bambu Studio on this computer. It is found in its usual place on macOS, Linux and Windows; otherwise pass `--studio` with
-  its `.app`, folder or program. On Linux the AppImage has to be unpacked; the script says how.
-- Python 3.9 or newer with `numpy` (on PyPI). The script says what to install when it is missing. With `uv` installed,
-  `uv run make_3mf.py ...` brings numpy by itself.
+- Bambu Studio on this computer, found in its usual place; otherwise pass `--studio` with its `.app`, folder or program. On
+  Linux the AppImage has to be unpacked; the script says how.
+- Python 3.9 or newer with `numpy`. With `uv` installed, `uv run make_3mf.py ...` brings numpy by itself.
 
-Each script is one file that needs no other. Run it as it is, from any folder. If a script stops, it prints one message
-that names what to change: change that and run it again. Do not edit the script.
+Run each script as it is, from any folder. If it stops, its message names what to change: change that and run it again.
 
 ## Make a 3MF
 
 1. Find the STL files. They must be in millimetres.
-2. Fill in a part card for each part, then choose the settings (both below). Ask the person what you cannot tell from the
-   files, above all which printer they have, what the part carries and which filament they own.
+2. Fill in a part card for each part, then choose the settings (both below). Ask the person which printer and filament they
+   have, what the part carries, and what else the files do not tell.
 3. Write the project as JSON beside the STL files, for example `parts.json`:
 
    ```json
@@ -52,13 +44,12 @@ that names what to change: change that and run it again. Do not edit the script.
 
 4. Run `python3 make_3mf.py parts.json --out parts.3mf`. Leave `--out` out to write `parts.3mf` beside the definition; use
    `-` in place of the file to send the JSON through stdin. An existing file at the output path is replaced.
-5. Run `python3 review_3mf.py parts.3mf` on the result. It flags parts that hang over the bed with supports off, and tall
-   parts on a small base. Turn the part, or change its settings, and make the file again.
-6. Tell the person the output path, each plate's time and weight, and in one line per part the settings chosen and why. Ask
-   them to open the file in Bambu Studio and check orientation and supports in the preview.
+5. Read the report ("Risks and support" below). For each line that starts with `!`, change what it names and make the file
+   again. Then run `python3 review_3mf.py parts.3mf`, which also flags overhangs with supports off.
+6. Tell the person the output path, each plate's time and weight, any `!` line that is left, where support touches a face that
+   fits or shows, and in one line per part the settings chosen and why. Ask them to check the preview.
 
-The file is written only after every plate has sliced. It holds the project, not G-code, so Bambu Studio slices it once more
-when it is opened to print.
+The file is written only after every plate has sliced. Bambu Studio slices it once more to print.
 
 ### Fields of the project
 
@@ -106,13 +97,12 @@ different values go in separate projects.
 
 ## Choose the settings
 
-Settings follow from what the part does. The same PLA bracket needs other walls and another orientation when a servo twists it
-than when a board only rests on it. Go in this order, and confirm with the person any choice that changes how the part works,
-such as the material.
+Settings follow from what the part does. Go in this order, and confirm with the person any choice that changes how the part
+works, such as the material.
 
 1. **Part card.** For each part, note:
    - what it holds and what it is fixed to
-   - its load: twisting, bending, impact, or a steady load; from which direction and how large
+   - its load: twisting, bending, impact or steady; from which direction and how large
    - what mates with it: screws into the plastic, press-fit pockets, snaps, sliding faces, faces that lie on the bed
    - where it works: heat from motors or sun, outdoors, in the hand, likely to be dropped
    - which faces show, and where a seam can hide
@@ -133,21 +123,21 @@ with the thickness in brackets.
 
 | The part | Settings | Why |
 |---|---|---|
-| carries repeated heavy load: servo horn, cantilever | `wall_loops` 4 to 5 (1.6 to 2.1 mm), infill 25 to 40% gyroid or cubic, load along the layers | walls carry most of the load; layers separate several times more easily than they break |
-| is a general working part in PLA | `wall_loops` 4 (1.6 mm), infill 20 to 25% gyroid, `seam_position` back, supports only if it overhangs | used for robot arms, mounts and grippers |
+| carries repeated heavy load: servo horn, cantilever | `wall_loops` 4 to 5 (1.6 to 2.1 mm), infill 25 to 40% gyroid or cubic, load along the layers | walls carry most of the load; layers pull apart easily |
+| is a general working part in PLA | `wall_loops` 4 (1.6 mm), infill 20 to 25% gyroid, `seam_position` back, supports only if it overhangs | |
 | takes self-tapping screws | `wall_loops` 3 or more (1.2 mm) | the thread has to bite into walls, not infill |
 | has a press-fit pocket or a motor seat | `precise_outer_wall` true, no support or brim on that face | the size is the function |
 | works near 50 °C: beside motors, in a car | PETG or better | PLA softens from about 45 °C and sags under load |
 | is held in the hand or may fall | `wall_loops` 4, infill 25%; PLA Tough+ or PETG if it falls often | walls and toughness take the impact |
-| is a cover or carries nothing | `wall_loops` 2 to 3, infill 15%, seam back or aligned | the system defaults are enough |
-| is a thread, a snap or a knob | `layer_height` 0.08, infill 100% | such parts fitted as printed |
+| is a cover or carries nothing | `wall_loops` 2 to 3, infill 15%, seam back or aligned | |
+| is a thread, a snap or a knob | `layer_height` 0.08, infill 100% | |
 | bends and has to spring back | PETG | PLA stays bent |
-| is pressed from the side | cubic or gyroid, never lightning | lightning holds up only the top; a part pressed from the side broke |
+| is pressed from the side | cubic or gyroid, never lightning | lightning holds up only the top |
 | is tall on a small base | `brim_type` outer_only, `brim_width` 5 to 10, `brim_object_gap` 0 | a 99 mm part on 1.1 cm² fell over without a brim |
 | has a fitted face on the bed | `brim_type` no_brim | a brim spoils that face |
 | is a 1 to 2 mm sheet | `wall_loops` 2 | |
-| has a counterbore facing down | `counterbore_hole_bridging` partiallybridge | the hole's ceiling holds without support |
-| only checks a shape, fast | `layer_height` 0.24 to 0.28, infill 5 to 10% supportcubic, `top_shell_layers` 3, `bottom_shell_layers` 2 | layer height saves the most time |
+| has a counterbore facing down | `counterbore_hole_bridging` partiallybridge | its ceiling holds without support |
+| only checks a shape, fast | `layer_height` 0.24 to 0.28, infill 5 to 10% supportcubic, `top_shell_layers` 3, `bottom_shell_layers` 2 | |
 | has a gap under 0.1 mm on purpose | `slice_closing_radius` 0.02 | the default closes gaps under about 0.1 mm |
 | has walls thinner than a line | `wall_generator` arachne | |
 
@@ -155,18 +145,18 @@ with the thickness in brackets.
   hole is corrected twice.
 - Past 6 walls (2.5 mm at a 0.4 nozzle) or 50% infill, warping grows. Change the material instead.
 
-The same number of walls is thicker with a larger nozzle. Choose the count nearest to the thickness wanted (mm, default process):
+With another nozzle, choose the count nearest to the thickness wanted (mm, default process):
 
-| Walls | 1 | 2 | 3 | 4 | 5 | 6 |
-|---|---|---|---|---|---|---|
-| 0.2 nozzle | 0.22 | 0.42 | 0.62 | 0.82 | 1.01 | 1.21 |
-| 0.4 nozzle | 0.42 | 0.83 | 1.23 | 1.64 | 2.05 | 2.46 |
-| 0.6 nozzle | 0.62 | 1.18 | 1.73 | 2.29 | 2.84 | 3.40 |
-| 0.8 nozzle | 0.82 | 1.55 | 2.29 | 3.02 | 3.76 | 4.49 |
+| Walls | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|
+| 0.2 nozzle | 0.42 | 0.62 | 0.82 | 1.01 | 1.21 |
+| 0.4 nozzle | 0.83 | 1.23 | 1.64 | 2.05 | 2.46 |
+| 0.6 nozzle | 1.18 | 1.73 | 2.29 | 2.84 | 3.40 |
+| 0.8 nozzle | 1.55 | 2.29 | 3.02 | 3.76 | 4.49 |
 
 ### Material
 
-Bed heat is for Textured PEI on the P2S; softening is the temperature in the filament's own preset.
+Bed heat is for Textured PEI on the P2S; softening is from the filament's preset.
 
 | Material | Use it for | Bed °C | Softens °C | Mind |
 |---|---|---|---|---|
@@ -180,8 +170,7 @@ Bed heat is for Textured PEI on the P2S; softening is the temperature in the fil
 | Bambu PC | high heat and strength | 100 | 90 | closed chamber, glue |
 | Bambu PA6-CF, PET-CF | stiff parts in high heat | 100 | 150 | must be dry, glue, hardened nozzle |
 
-Stay with PLA when it is enough: the stronger the material, the stricter its heat, chamber and drying. Dry everything but PLA
-before printing. With PLA, TPU or PETG on a warm bed, open the door or lid of a closed printer.
+Stay with PLA when it is enough. Dry everything else before printing. With PLA, TPU or PETG on a warm bed, open the door or lid of a closed printer.
 
 ### Bed
 
@@ -193,36 +182,50 @@ before printing. With PLA, TPU or PETG on a warm bed, open the door or lid of a 
 | Supertack Plate | PLA and PETG at low heat | |
 | Cool Plate | PLA | all but A1, P1P, P1S, X1, X1 Carbon, X1E |
 
-### Supports and warping
+### Risks and support
+
+Read from the slice; `review_3mf.py` prints all `!` lines at the end:
+
+- `!` lines: a part tall on a small base, a first layer too small to hold, or a long part in a material that shrinks (PC, PA,
+  PPA, ABS, ASA, PET-CF; PETG with sharp corners), with what to change. They do not stop the build. The limits are partly rules
+  of thumb. The length of other materials, such as PP, and parts on a raft are not judged.
+- Support: its weight, whether it stands on the bed or the part, and the faces it touches (`stands on`, `holds up`), to about
+  1 mm. `make_3mf.py` gives them in the STL's coordinates, a review in those of the file a part was imported from; for a project
+  of `make_3mf.py` that is the part as it lies, from the middle of its footprint.
 
 - `enable_support` true uses tree supports. For wide flat overhangs use `support_type` `normal(auto)` or `support_style` `tree_hybrid`.
-- For supports of the part's own material keep `support_top_z_distance` near the layer height (0.2). 0 is for a separate support
-  material only.
-- Corners lifting: `brim_type` brim_ears.
+- Keep `support_top_z_distance` near the layer height (0.2); 0 is for a separate support material only.
+- Corners lifting: `brim_type` outer_only, `brim_width` 8, `brim_object_gap` 0. `auto_brim` does not hold long ABS parts.
 
 ## Review a 3MF
 
-Run `python3 review_3mf.py project.3mf` (several files at once, or `--json` for one JSON line a file). It prints the printer,
-process, filaments and changed settings, each plate's time and weight, and for each part its size, the area it stands on and
-the settings it will print with. Lines that start with `!` are flags.
+Run `python3 review_3mf.py project.3mf` (several at once, or `--json` for a JSON line each). It prints the printer,
+process, filaments and changed settings, each plate's time and weight, and for each part its size, the area it stands on, its
+settings and its support. `!` lines are flags.
 
-The script gives the numbers; the judgement is yours:
+Then:
 
 1. Fill in a part card for each part listed. Ask the person what the parts are for.
-2. Compare each part's settings with the tables above and answer in one line a part: what it does, its settings, whether they
-   fit, what to change.
+2. Compare each part's settings with the tables above and say in one line a part whether they fit and what to change.
 3. Read the flags with the card. The area of faces turned down includes the ceilings of holes and short bridges, which may
    print well without support.
-4. A plate with two filaments or more takes longer than shown, as its prime tower is left out.
+4. A plate with two filaments or more takes more time, filament and money than shown: its prime tower is left out.
 
-Settings the person changed on their own filament or printer preset are flagged and not part of the slice.
+Changes in the person's own filament or printer preset are flagged, and left out of the slice.
+
+### Cost
+
+Ask for the prices, do not guess. What is not given is left out. Each filament of a plate counts 2 g more, for loading.
+
+`python3 review_3mf.py parts.3mf --spool-price 20 --watts 150 --kwh-price 0.3 --hour-price 0.5 --failure 0.05 --margin 0.3`
+
+`--spool-price` is for 1000 g (`--spool` changes that); repeat it for several materials: `"Bambu PLA Basic=20"`. `--watts` and
+`--kwh-price` go together. `--failure` is the share expected to fail, `--margin` the share added.
 
 ## Limits
 
-- Printed on a P2S with a 0.4 nozzle only. The other printers and nozzle sizes are checked by building and slicing, not by
-  printing. The advice comes from P2S prints and from the presets and guidance Bambu Lab publishes.
-- Run on macOS with Bambu Studio 2.09.02. On Linux and Windows the scripts look where Bambu Studio is
-  installed, but they have not been run there.
-- A mesh with holes or doubled faces is refused, not repaired. ASCII and binary STL are read; STEP, OBJ and others have to be
-  exported as STL first.
-- Third-party printers are not supported.
+- Printed on a P2S with a 0.4 nozzle only; other printers and nozzles are checked by slicing. The advice comes from P2S prints
+  and from the presets and guidance Bambu Lab publishes.
+- Run on macOS with Bambu Studio 2.09.02, not yet on Linux or Windows.
+- A mesh with holes or doubled faces is refused, not repaired. Only STL is read: export STEP, OBJ and others as STL first.
+- Other makers' printers are not supported.

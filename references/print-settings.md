@@ -129,6 +129,26 @@ volumetric flow 는 line width × layer height × 속도다. slicer 는 `filamen
 - 바닥이 좁고 키 큰 부품은 brim(`brim_type` outer_only, 폭 5–10 mm, `brim_object_gap` 0)을 준다. 바닥 1.1 cm² 에 높이 99 mm 인
   부품이 brim 없이 출력 중에 넘어진 적이 있다.
 - `plan()` 은 높이를 √(bed 에 닿는 넓이)로 나눈 값이 2.9 를 넘는 부품에 brim 6 mm 를 넣는다. 위의 부품은 이 값이 9.4 다.
+- build 와 `scripts/review_3mf.py` 는 아래 기준을 넘는 부품을 알린다(`bambu3mf.adhesion`). 첫 층은 mesh 를 첫 layer 절반 높이에서
+  자른 단면이고, 길이는 떨어져 있는 바닥 가운데 가장 큰 것의 대각선이다.
+
+  | 알리는 경우 | 기준값 | 출처 |
+  |---|---|---|
+  | 높이 ÷ √(첫 층 넓이) | 2.9 초과, brim 5 mm 미만 | 자체 판단. Wiki `software/bambu-studio/auto-brim` 은 키가 크고 바닥이 작을수록 brim 을 넓히라고만 한다 |
+  | 작은 첫 층 | 0.2 cm² 미만 또는 위에서 본 넓이의 2% 미만, brim 5 mm 미만 | 자체 판단 |
+  | 긴 PC | 40 mm 이상 | BambuStudio 소스 `Model::getThermalLength` 의 기준 길이 |
+  | 긴 ABS·PA-CF·PET-CF | 100 mm 이상 | 같은 소스 |
+  | 긴 ASA·PA·PPA, ABS·ASA·PA6 의 섬유 강화 재질 | 100 mm 이상 | 자체 판단. Wiki 의 수축 위험 순서(PC → PA6-CF → PA → ABS → ASA → PETG → PLA)에서 ABS 와 가깝다 |
+  | 긴 PETG, 날카로운 모서리가 있을 때만 | 200 mm 이상 | 길이는 소스가 이름을 적지 않은 재질에 쓰는 기본값. PETG 에만 적용하고 모서리를 조건으로 둔 것은 자체 판단 |
+  | 날카로운 모서리 | 윤곽 2 mm 안에서 60° 이상 꺾임 | 자체 판단 |
+
+- 긴 부품에 권하는 brim 8 mm, brim ears, glue, 챔버 40 °C 이상은 Wiki `filament-acc/filament/print-quality/warping-falling-off-collapsing`
+  의 값이다(brim 8–10 mm). 이 문서는 ABS·ASA·PC 로 뽑은 크고 납작한 부품이 enclosure 없이는 거의 항상 휜다고 적고 있어서, 개방형
+  기종(profile 의 `printer_structure` 가 `i3` 인 A1·A1 mini·A2L, 그리고 P1P)에서는 brim 이 넓어도 알린다. P1P 를 넣은 것은 자체 판단이다.
+- PP·PE·PPS·HIPS 처럼 표에 없는 재질은 Wiki 와 소스에 근거가 없어 길이를 판정하지 않는다. 경고가 없어도 휘지 않는다는 뜻은
+  아니다. raft 를 쓰는 부품은 bed 에 직접 서지 않으므로 세 가지 모두 판정하지 않는다.
+- `auto_brim` 은 수축을 막아 주지 않는다. BambuStudio 의 `Brim.cpp` 는 brim 폭을 정하는 식의 수축 항에 0 을 곱하고, 실제로 200 × 20 mm
+  ABS 막대를 높이 8 mm 와 30 mm 로 slice 했을 때 둘 다 brim 이 생기지 않았다(2.09.02). 8 × 8 × 90 mm 기둥에는 brim 이 생긴다.
 - 모서리만 들리면 `brim_type` brim_ears. 첫 층 bed 를 5–10 °C 올리거나 첫 몇 층 fan 을 끈다(filament 설정).
 - 끼워맞춤 면이 바닥에 닿는 부품·얇은 타일은 brim 이 그 면을 망치므로 `no_brim`.
 - PETG·ABS 계열은 PLA 보다 warping 이 쉽다. 벽·infill 을 과하게 올리면 수축 응력이 커진다.

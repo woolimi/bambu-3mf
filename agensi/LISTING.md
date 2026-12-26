@@ -8,15 +8,16 @@ Make a Bambu Studio 3MF from STL Files
 
 ## Summary
 
-Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, with print settings chosen for each part and the print time and weight of every plate, or review a 3MF you already have.
+Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, with print settings chosen for each part, a warning for parts likely to lift or fall over, and the print time, weight and cost, or review a 3MF you already have.
 
 ## What it does
 
 - Makes a 3MF from your STL files that opens in Bambu Studio ready to print
-- Slices every plate and tells you the print time and filament weight
+- Tells you the print time and filament weight, and the cost from your own prices
+- Warns of parts likely to warp, come loose or fall over, and says what to change
+- Shows how much support each part takes and which faces it touches
 - Picks material, walls, infill, supports and brim from what each part has to do
 - Reviews a 3MF before you print it and points out settings that look wrong
-- Stops and says what to change when a part, a setting or a plate would not print
 
 ## Tags
 
@@ -24,7 +25,7 @@ productivity, workflow-automation
 
 ## Search keywords
 
-3mf, make a 3mf, stl to 3mf, slice stl, slicer, bambu studio, bambu lab, 3d printing, print settings, print time, filament, review 3mf, P2S, P1S, X1C, A1 mini, H2D
+3mf, make a 3mf, stl to 3mf, slice stl, slicer, bambu studio, bambu lab, 3d printing, print settings, print time, print cost, warping, filament, review 3mf, P2S, P1S, X1C, A1 mini, H2D
 
 ## Requires
 
@@ -38,7 +39,7 @@ Runs on the computer that has Bambu Studio. Tested on macOS; it also looks for B
 
 ## Known limitations
 
-Printed on a P2S with a 0.4 nozzle only; the other printers and nozzles are checked by slicing. Does not design or repair shapes, and does not send prints to the printer.
+Printed on a P2S with a 0.4 nozzle only; the other printers and nozzles are checked by slicing. The warnings follow published guidance and rules of thumb and do not promise a good print. Does not design or repair shapes, and does not send prints to the printer.
 
 ## Permissions
 

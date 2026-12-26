@@ -16,9 +16,14 @@ to the plate, the plate one the printer takes. Then the project is sliced plate 
 
 For many parts, `plan` makes the plates from the parts and how many of each are needed (`Item`), `fit_test` picks
 the ones to print first, `stock` counts the spools to buy, and `verify` reads a written file back for its parts.
+
+Each sliced plate lists its objects as they print (`Made`): the filament each takes, the support it needs and where
+that stands and touches, and what may lift off the bed or fall over, with what to change. `cost` prices the plates
+and the parts from the same slices.
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
@@ -26,6 +31,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
 from collections.abc import Iterable
@@ -100,6 +106,21 @@ NOZZLE_KIND = "Standard"
 PROFILE_META = ("name", "type", "from", "instantiation", "inherits", "include")
 STL_RECORD = np.dtype([("normal", "<f4", 3), ("tri", "<f4", (3, 3)), ("attr", "<u2")])
 DOWN = np.array([0.0, 0.0, -1.0])
+# a part this many times taller than the side of a square as large as its first layer is slender
+SLENDER = 2.9
+# a first layer smaller than this, cm2, or than this share of the part's outline seen from above, holds too little
+SMALL_CONTACT, SMALL_SHARE = 0.2, 0.02
+# a brim this wide, mm, holds a slender part or a small first layer; one this wide, the corners of a long part
+HOLDS, HOLDS_CORNERS = 5.0, 8.0
+# the length of first layer, mm, from which a material's shrinking lifts the ends, by the start of its
+# filament_type
+SHRINKS = {"PC": 40.0, "PA": 100.0, "PPA": 100.0, "PET-": 100.0, "ABS": 100.0, "ASA": 100.0, "PETG": 200.0}
+# a corner turns at least this much, degrees, within this length of outline, mm
+CORNER, CORNER_WITHIN = 60.0, 2.0
+# printers without walls or a lid that are not told by their profile's printer_structure ("i3")
+OPEN_PRINTERS = {"Bambu Lab P1P"}
+# the grid support is laid over the part's faces on, mm, and the reach within which touched spots are one face
+CELL, REACH = 0.5, 2.5
 # what holds a slender part to the bed
 BRIM = {"brim_type": "outer_only", "brim_width": "6", "brim_object_gap": "0"}
 
@@ -186,6 +207,37 @@ class Project:
 
 
 @dataclass(frozen=True)
+class Touch:
+    """A stretch of a part's surface that support touches."""
+    part: str
+    cm2: float
+    #: the way the surface faces, and the box round the stretch, mm, both in the part's own coordinates
+    faces: tuple[float, float, float]
+    lo: tuple[float, float, float]
+    hi: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class Made:
+    """One object of a sliced plate. Its parts' coordinates are those of the file each was imported from; `build`
+    turns them back into the STL's as drawn."""
+    name: str
+    #: grams of each filament in it, by filament number, with its support and brim
+    weights: dict[int, float]
+    #: grams of each filament in its support alone
+    support: dict[int, float]
+    #: the time its moves take at their set speeds, for sharing out the plate's
+    seconds: float
+    #: the area its support covers on the bed, cm2
+    on_bed: float
+    #: the faces its support stands on, and those it holds up, the largest first
+    on_part: list[Touch]
+    under: list[Touch]
+    #: what may lift off the bed or fall over, with what to change
+    risks: list[str]
+
+
+@dataclass(frozen=True)
 class Sliced:
     plate: str
     minutes: float
@@ -196,6 +248,27 @@ class Sliced:
     nozzles: dict[int, int] = field(default_factory=dict)
     #: grams of each filament the plate uses, by filament number
     weights: dict[int, float] = field(default_factory=dict)
+    #: its objects, in the plate's order
+    parts: list[Made] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Cost:
+    """What a plate or a part costs, in the currency of the prices given."""
+    name: str
+    material: float
+    electricity: float
+    machine: float
+    failure: float
+    margin: float
+    #: the materials it uses that no price was given for
+    unpriced: tuple[str, ...] = ()
+    #: a plate's objects, which add up to the plate
+    parts: list[Cost] = field(default_factory=list)
+
+    @property
+    def total(self) -> float:
+        return self.material + self.electricity + self.machine + self.failure + self.margin
 
 
 @dataclass(frozen=True)
@@ -338,14 +411,17 @@ def rot_to(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.eye(3) + k + k @ k / (1.0 + c)
 
 
+def turned(part: Part) -> np.ndarray:
+    """The rotation that lays a part on its printing face and turns it about the vertical."""
+    rot = np.eye(3) if part.down is None else rot_to(np.asarray(part.down, float), DOWN)
+    t = np.radians(part.turn)
+    return np.array([[np.cos(t), -np.sin(t), 0.0], [np.sin(t), np.cos(t), 0.0], [0.0, 0.0, 1.0]]) @ rot
+
+
 def laid(part: Part) -> np.ndarray:
     """The part's triangles turned onto its printing face and about the vertical, with the triangles of no area
     dropped: two corners on one float32 point, which the studio drops on import."""
-    tris = read_tris(part.stl)
-    rot = np.eye(3) if part.down is None else rot_to(np.asarray(part.down, float), DOWN)
-    t = np.radians(part.turn)
-    yaw = np.array([[np.cos(t), -np.sin(t), 0.0], [np.sin(t), np.cos(t), 0.0], [0.0, 0.0, 1.0]])
-    tris = tris @ (yaw @ rot).T
+    tris = read_tris(part.stl) @ turned(part).T
     f = tris.astype(np.float32)
     flat = np.all(f[:, 0] == f[:, 1], 1) | np.all(f[:, 1] == f[:, 2], 1) | np.all(f[:, 0] == f[:, 2], 1)
     return tris[~flat]
@@ -432,26 +508,42 @@ def check(project: Project) -> None:
                 raise SystemExit(f"plate {plate.name!r}, object {k}: its parts must share params and `at`")
 
 
+def footed(plate: Plate) -> list[tuple[Part, np.ndarray, np.ndarray]]:
+    """A plate's parts, laid, each with the point its object stands on: the middle of the object's footprint, at
+    its floor."""
+    parts = [(p, laid(p)) for p in plate.parts]
+    lo: dict[int, np.ndarray] = {}
+    hi: dict[int, np.ndarray] = {}
+    for j, (p, tris) in enumerate(parts):
+        key = p.together or -1 - j
+        pts = tris.reshape(-1, 3)
+        lo[key] = np.minimum(lo.get(key, np.inf), pts.min(0))
+        hi[key] = np.maximum(hi.get(key, -np.inf), pts.max(0))
+    keys = [p.together or -1 - j for j, p in enumerate(plate.parts)]
+    return [(p, tris, np.array([*((lo[k] + hi[k]) / 2)[:2], lo[k][2]])) for (p, tris), k in zip(parts, keys)]
+
+
+def stl_name(plate: int, part: int) -> str:
+    """What the studio is told a part's file is called, by the plate's and the part's place from 0."""
+    return f"p{plate + 1}_{part + 1}.stl"
+
+
+def drawn(project: Project) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """How to turn a point of each file sent to the studio back into its STL as drawn: (point + move) @ turn."""
+    return {stl_name(i, j): (foot, turned(p)) for i, plate in enumerate(project.plates)
+            for j, (p, _, foot) in enumerate(footed(plate))}
+
+
 def assemble(project: Project, work: Path) -> tuple[list[dict], dict[str, tuple[Part, int]]]:
     """The command line's assemble list, the laid STLs written beside it, and each file's part and triangle count."""
     plates, sent = [], {}
-    for i, plate in enumerate(project.plates, start=1):
-        laid_parts = [(p, laid(p)) for p in plate.parts]
+    for i, plate in enumerate(project.plates):
+        objects = []
         # an object's footprint middle at its STL origin, its floor at zero: the studio puts the origin at `at`,
         # and slices an object where it sits, not set down
-        lo: dict[int, np.ndarray] = {}
-        hi: dict[int, np.ndarray] = {}
-        for j, (p, tris) in enumerate(laid_parts):
-            key = p.together or -1 - j
-            pts = tris.reshape(-1, 3)
-            lo[key] = np.minimum(lo.get(key, np.inf), pts.min(0))
-            hi[key] = np.maximum(hi.get(key, -np.inf), pts.max(0))
-        objects = []
-        for j, (p, tris) in enumerate(laid_parts):
-            key = p.together or -1 - j
-            tris -= [(lo[key][0] + hi[key][0]) / 2, (lo[key][1] + hi[key][1]) / 2, lo[key][2]]
-            path = work / f"p{i}_{j + 1}.stl"
-            write_tris(tris, path)
+        for j, (p, tris, foot) in enumerate(footed(plate)):
+            path = work / stl_name(i, j)
+            write_tris(tris - foot, path)
             sent[path.name] = (p, len(tris))
             x, y = p.at if p.at is not None else (0.0, 0.0)
             objects.append({"path": str(path), "count": 1, "filaments": [p.filament],
@@ -650,9 +742,530 @@ def misplaced(plate: str, machine: dict, filaments: list[dict]) -> list[str]:
     return out
 
 
-def sliced(path: Path, studio: Studio) -> list[Sliced]:
-    """The project at `path` sliced as it stands, every plate: its time, weight and filament. A plate the studio
-    cannot slice stops here with its reasons; a filament on an extruder not made for it is warned of."""
+def metadata(text: str) -> dict[str, str]:
+    """The key and value pairs of a stretch of model_settings or slice_info."""
+    return {k: unescape(v, {"&quot;": '"'}) for k, v in re.findall(r'<metadata key="(\w+)" value="([^"]*)"/>', text)}
+
+
+@dataclass
+class Solid:
+    """A part of an object where it stands in the project, its triangles in the project's millimetres."""
+    name: str
+    filament: int
+    tris: np.ndarray
+    #: from the project's millimetres back to the file it was imported from: (point - move) @ turn + offset
+    move: np.ndarray
+    turn: np.ndarray
+    offset: np.ndarray
+    source: str
+
+
+def solids(z: zipfile.ZipFile) -> dict[tuple[str, int], tuple[dict[str, str], list[Solid]]]:
+    """Every object of a project where it stands, by its id and which copy it is: its own settings, and the parts of
+    it that print (modifiers and negative parts are not)."""
+    model = ET.fromstring(z.read("3D/3dmodel.model"))
+    core, prod = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}", \
+        "{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}"
+
+    def matrix(text: str | None) -> tuple[np.ndarray, np.ndarray]:
+        """A 3MF transform: p' = p @ M + t, the matrix stored row by row."""
+        a = [float(v) for v in (text or "1 0 0 0 1 0 0 0 1 0 0 0").split()]
+        return np.array(a[:9]).reshape(3, 3), np.array(a[9:])
+
+    settings, parts = {}, {}
+    for number, body in re.findall(r'<object id="(\d+)">(.*?)</object>',
+                                   z.read("Metadata/model_settings.config").decode(), re.S):
+        settings[number] = metadata(body.split("<part", 1)[0])
+        for part, kind, rest in re.findall(r'<part id="(\d+)" subtype="(\w+)"[^>]*>(.*?)</part>', body, re.S):
+            parts[number, part] = kind, metadata(rest)
+    files: dict[str, ET.Element] = {"3D/3dmodel.model": model}
+    meshes: dict[tuple[str, str], np.ndarray] = {}
+
+    def mesh(path: str, number: str) -> np.ndarray:
+        if (path, number) not in meshes:
+            root = files.get(path)
+            if root is None:
+                root = files[path] = ET.fromstring(z.read(path))
+            found = next((o.find(f"{core}mesh") for o in root.iter(f"{core}object") if o.get("id") == number), None)
+            if found is None:
+                return np.empty((0, 3, 3))
+            v = np.array([[float(e.get(k)) for k in "xyz"] for e in found.find(f"{core}vertices")])
+            t = np.array([[int(e.get(k)) for k in ("v1", "v2", "v3")] for e in found.find(f"{core}triangles")], int)
+            meshes[path, number] = v[t]
+        return meshes[path, number]
+
+    components = {o.get("id"): o.findall(f"{core}components/{core}component") for o in model.iter(f"{core}object")}
+    out: dict[tuple[str, int], tuple[dict[str, str], list[Solid]]] = {}
+    copies: Counter = Counter()
+    for item in model.iter(f"{core}item"):
+        number = item.get("objectid")
+        own = settings.get(number, {}) | ({"printable": "0"} if item.get("printable") == "0" else {})
+        turn, move = matrix(item.get("transform"))
+        there = []
+        # an object can hold its mesh itself
+        for c in components.get(number) or [ET.Element("component", objectid=number)]:
+            kind, meta = parts.get((number, c.get("objectid")), ("normal_part", {}))
+            tris = mesh((c.get(f"{prod}path") or "3D/3dmodel.model").lstrip("/"), c.get("objectid"))
+            if kind != "normal_part" or not len(tris):
+                continue
+            inner, shift = matrix(c.get("transform"))
+            whole, at = inner @ turn, shift @ turn + move
+            if np.linalg.det(whole) < 0:      # mirrored: the corners go round the other way
+                tris = tris[:, ::-1]
+            there.append(Solid(meta.get("name") or own.get("name", "?"),
+                               int(meta.get("extruder") or 0) or int(own.get("extruder") or 0) or 1, tris @ whole + at, at,
+                               np.linalg.inv(whole), np.array([float(meta.get(f"source_offset_{k}") or 0) for k in "xyz"]),
+                               meta.get("source_file", "")))
+        out[number, copies[number]] = own, there
+        copies[number] += 1
+    return out
+
+
+@dataclass
+class Trace:
+    """What the G-code lays down for one object: millimetres of filament by filament number, in all and in support,
+    the seconds its moves take, the boxes round its walls, round its walls' lowest layer and round its brim, and its
+    support's lines."""
+    fed: Counter = field(default_factory=Counter)
+    support: Counter = field(default_factory=Counter)
+    seconds: float = 0.0
+    walls: list[float] = field(default_factory=lambda: [math.inf, math.inf, -math.inf, -math.inf])
+    foot: list[float] = field(default_factory=lambda: [math.inf, math.inf, -math.inf, -math.inf])
+    brim: list[float] = field(default_factory=lambda: [math.inf, math.inf, -math.inf, -math.inf])
+    #: the height of the nozzle on the walls' lowest layer, and the support's thickest layer
+    low: float = math.inf
+    thick: float = 0.0
+    #: x, y from, x, y to, and the height of the nozzle
+    lines: list[tuple[float, float, float, float, float]] = field(default_factory=list)
+
+
+def traced(gcode: Iterable[str]) -> dict[str, Trace]:
+    """The G-code read by object, by the ids the studio labels them with. The prime tower and the printer's own
+    moves belong to none."""
+    out: dict[str, Trace] = {}
+    now, feature, filament, thick = "", "", 1, 0.0
+
+    def widen(box: list[float], xs: list[float], ys: list[float]) -> None:
+        box[:] = min(box[0], *xs), min(box[1], *ys), max(box[2], *xs), max(box[3], *ys)
+
+    x = y = z = 0.0
+    speed = 1.0
+    for line in gcode:
+        if line[:1] == "G" and line[1:3] in ("0 ", "1 ", "2 ", "3 "):
+            words = {w[0]: w[1:] for w in line.split(";", 1)[0].split()[1:]}
+            try:
+                nx, ny = float(words.get("X", x)), float(words.get("Y", y))
+                z, speed = float(words.get("Z", z)), float(words.get("F", speed))
+                fed = float(words.get("E", 0.0))
+                length = math.hypot(nx - x, ny - y)
+                xs, ys = [x, nx], [y, ny]
+                if line[1] in "23" and ("I" in words or "J" in words):
+                    # an arc about a centre given from where it starts
+                    i, j = float(words.get("I", 0.0)), float(words.get("J", 0.0))
+                    swept = math.atan2(ny - y - j, nx - x - i) - math.atan2(-j, -i)
+                    swept = (swept if line[1] == "3" else -swept) % math.tau or math.tau
+                    length = math.hypot(i, j) * swept
+                    if now and fed > 0:
+                        # as short straight lines
+                        n = max(math.ceil(length / CELL), 1)
+                        step = (swept if line[1] == "3" else -swept) / n
+                        turns = [(math.cos(k * step), math.sin(k * step)) for k in range(1, n)]
+                        xs = [x, *(x + i - i * c + j * s for c, s in turns), nx]
+                        ys = [y, *(y + j - i * s - j * c for c, s in turns), ny]
+            except ValueError:      # a template of the printer's, in the settings the file ends with
+                continue
+            if now and feature not in ("Prime tower", "Custom"):
+                t = out.setdefault(now, Trace())
+                t.seconds += length / max(speed, 1.0) * 60.0
+                if fed > 0 and length > 0:
+                    t.fed[filament] += fed
+                    if feature.startswith("Support"):
+                        t.support[filament] += fed
+                        t.thick = max(t.thick, thick)
+                        t.lines += zip(xs, ys, xs[1:], ys[1:], [z] * (len(xs) - 1))
+                    elif feature == "Brim":
+                        widen(t.brim, xs, ys)
+                    else:
+                        widen(t.walls, xs, ys)
+                        if z < t.low - 1e-4:
+                            t.low, t.foot = z, [math.inf, math.inf, -math.inf, -math.inf]
+                        if z < t.low + 1e-4:
+                            widen(t.foot, xs, ys)
+            x, y = nx, ny
+        elif line.startswith("; FEATURE:"):
+            feature = line[10:].strip()
+        elif line.startswith("; LAYER_HEIGHT:"):
+            thick = float(line[15:])
+        elif line.startswith("; OBJECT_ID:"):
+            now = line[12:].strip()
+        elif line.startswith("; stop printing object") and line.rsplit(":", 1)[1].strip() == now:
+            now = ""
+        elif m := re.match(r"\s*T(\d+)(?=[\s;]|$)", line):      # "T1", or "T1 H0" where nozzles are changed
+            if int(m.group(1)) < 1000:      # above: the studio's own numbers for no filament
+                filament = int(m.group(1)) + 1
+    return out
+
+
+def outline(tris: np.ndarray, height: float) -> list[np.ndarray]:
+    """The loops a mesh's surface makes at a height, each a row of points: outsides counter-clockwise, holes the
+    other way."""
+    above = tris[:, :, 2] >= height
+    count = above.sum(1)
+    cut = tris[(count == 1) | (count == 2)]
+    above = above[(count == 1) | (count == 2)]
+    if not len(cut):
+        return []
+    # the corner alone on its side, and the edges to the other two, taken from below to above so that two
+    # triangles that share an edge find the same point on it
+    lone = np.where(above.sum(1) == 1, above.argmax(1), (~above).argmax(1))
+    rows = np.arange(len(cut))
+    a = cut[rows, lone]
+    ends = []
+    for k in (1, 2):
+        b = cut[rows, (lone + k) % 3]
+        up = above[rows, lone][:, None]
+        low, high = np.where(up, b, a), np.where(up, a, b)
+        ends.append((low + (high - low) * ((height - low[:, 2]) / (high[:, 2] - low[:, 2]))[:, None])[:, :2])
+    n = np.cross(cut[:, 1] - cut[:, 0], cut[:, 2] - cut[:, 0])
+    along = ends[1] - ends[0]
+    back = along[:, 1] * n[:, 0] - along[:, 0] * n[:, 1] < 0      # the outside is on the right
+    start, end = np.where(back[:, None], ends[1], ends[0]), np.where(back[:, None], ends[0], ends[1])
+    after: dict[tuple, list[tuple]] = {}
+    for p, q in zip(map(tuple, start), map(tuple, end)):
+        if p != q:
+            after.setdefault(p, []).append(q)
+    loops = []
+    while after:
+        first = here = next(iter(after))
+        loop = []
+        while here in after:
+            loop.append(here)
+            follows = after[here]
+            step = follows.pop()
+            if not follows:
+                del after[here]
+            here = step
+            if here == first:
+                break
+        if len(loop) > 2:
+            loops.append(np.array(loop))
+    return loops
+
+
+def loop_area(loop: np.ndarray) -> float:
+    p = loop - loop[0]
+    q = np.roll(p, -1, 0)
+    return float((p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]).sum() / 2)
+
+
+def sharp_corners(loop: np.ndarray) -> int:
+    """The corners of an outline that point outward (CORNER, CORNER_WITHIN); a rounding wider than that is none."""
+    steps = np.roll(loop, -1, 0) - loop
+    lengths = np.hypot(*steps.T)
+    loop, steps, lengths = (v[lengths > 0.01] for v in (loop, steps, lengths))
+    if len(loop) < 3:
+        return 0
+    first = int(lengths.argmax()) + 1
+    steps, lengths = np.roll(steps, -first, 0), np.roll(lengths, -first)
+    heading = np.arctan2(steps[:, 1], steps[:, 0])
+    turns = np.degrees((heading - np.roll(heading, 1) + np.pi) % (2 * np.pi) - np.pi)
+    corners, i = 0, 0
+    while i < len(turns):
+        turn, gone, j = turns[i], lengths[i], i + 1
+        while turn < CORNER and j < len(turns) and gone <= CORNER_WITHIN:
+            turn, gone, j = turn + turns[j], gone + lengths[j], j + 1
+        if turn >= CORNER:
+            corners, i = corners + 1, j
+        else:
+            i += 1
+    return corners
+
+
+def adhesion(name: str, tris: np.ndarray, first_layer: float, kinds: Iterable[str], brim: float, how: str,
+             open_printer: bool) -> list[str]:
+    """What may lift an object off the bed or topple it, each with its numbers and what to change.
+
+    `tris` is the object as it stands, `kinds` the filament_type of its parts, `brim` the width of its brim, mm, and
+    `how` the words for it. What a wide enough brim holds is not reported; a material that shrinks on a printer
+    without an enclosure is, whatever its brim.
+    """
+    low, high = tris[:, :, 2].min(), tris[:, :, 2].max()
+    loops = outline(tris, low + first_layer / 2)
+    contact = max(sum(loop_area(loop) for loop in loops), 0.0)
+    # what it covers seen from above, floors one over another once
+    lo, hi = tris.min((0, 1))[:2], tris.max((0, 1))[:2]
+    shadow = len(np.unique(rastered(tris, lo, np.ceil((hi - lo) / CELL).astype(int) + 1)[0])) * CELL ** 2
+    tall = float(high - low)
+    ratio = tall / math.sqrt(max(contact, 1.0))
+    wide = "brim_type outer_only, brim_width 8, brim_object_gap 0"
+    out = []
+    if brim < HOLDS:
+        if contact < SMALL_CONTACT * 100 or contact < SMALL_SHARE * shadow:
+            out.append(f"{name}: its first layer is {contact / 100:.2f} cm² under an outline of {shadow / 100:.1f} cm², "
+                       f"{how}: too small to hold. Lay it on a larger face, or set {wide}")
+        elif ratio > SLENDER:
+            out.append(f"{name}: {tall:.0f} mm tall on {contact / 100:.2f} cm², {ratio:.1f} times the side of that area "
+                       f"(over {SLENDER:g} is slender), {how}: it can be knocked over. Set {wide}, or lay it on a "
+                       "longer face")
+    found = [(limit, kind) for kind in kinds for start, limit in SHRINKS.items()
+             if kind == start or kind.startswith(start if start.endswith("-") else (f"{start}-", f"{start}6"))]
+    if not found:
+        return out
+    limit, kind = min(found)
+    outsides = [loop for loop in loops if loop_area(loop) > 0]
+    if not outsides:
+        return out
+    longest = max(outsides, key=lambda loop: np.hypot(*np.ptp(loop, axis=0)))
+    length = float(np.hypot(*np.ptp(longest, axis=0)))
+    corners = sharp_corners(longest)
+    mild = kind.startswith("PETG")
+    if length < limit or mild and not corners or brim >= HOLDS_CORNERS and (mild or not open_printer):
+        return out
+    todo = []
+    if brim < HOLDS_CORNERS:
+        todo.append(f"set {wide}" + (", or paint brim ears on the corners" if corners else ""))
+    if not mild:
+        todo.append("glue the plate")
+        todo.append("this printer is open, so use an enclosed one or print it in PLA or PETG" if open_printer
+                    else "keep the door and lid closed, the chamber at 40 °C or more")
+    todo = "; ".join(todo)
+    out.append(f"{name}: {length:.0f} mm of {kind} on the bed with {corners} sharp corner(s), {how}: {kind} shrinks and "
+               f"can lift the ends from {limit:.0f} mm on. {todo[0].upper()}{todo[1:]}")
+    return out
+
+
+def rastered(tris: np.ndarray, lo: np.ndarray, shape: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Where the middles of a grid's cells (CELL wide, from `lo`) meet a mesh: the cell's number, the height and the
+    triangle, a row for every surface over a cell."""
+    a, b, c = (tris[:, k] - [*lo, 0.0] for k in range(3))
+    first = np.ceil(np.minimum(np.minimum(a, b), c)[:, :2] / CELL - 0.5).clip(0).astype(int)
+    last = np.minimum(np.floor(np.maximum(np.maximum(a, b), c)[:, :2] / CELL - 0.5), shape - 1).astype(int)
+    size = (last - first + 1).clip(0)
+    counts = size[:, 0] * size[:, 1]
+    twice = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    counts[np.abs(twice) < 1e-9] = 0
+    # so many cells at a time, or a large mesh's boxes fill the memory
+    batch = np.cumsum(counts) // 2_000_000
+    out = []
+    for k in np.unique(batch[counts > 0]):
+        t = np.repeat(np.arange(len(tris)), np.where(batch == k, counts, 0))
+        start = np.r_[True, t[1:] != t[:-1]]
+        place = np.arange(len(t)) - np.maximum.accumulate(np.where(start, np.arange(len(t)), 0))
+        ix, iy = first[t, 0] + place // size[t, 1], first[t, 1] + place % size[t, 1]
+        x, y = (ix + 0.5) * CELL, (iy + 0.5) * CELL
+        u = ((x - a[t, 0]) * (c[t, 1] - a[t, 1]) - (y - a[t, 1]) * (c[t, 0] - a[t, 0])) / twice[t]
+        v = ((b[t, 0] - a[t, 0]) * (y - a[t, 1]) - (b[t, 1] - a[t, 1]) * (x - a[t, 0])) / twice[t]
+        inside = (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
+        height = a[t, 2] + u * (b[t, 2] - a[t, 2]) + v * (c[t, 2] - a[t, 2])
+        out.append(((ix * shape[1] + iy)[inside], height[inside], t[inside]))
+    if not out:
+        return np.empty(0, int), np.empty(0), np.empty(0, int)
+    return tuple(np.concatenate(column) for column in zip(*out))
+
+
+def touched(parts: list[Solid], lines: np.ndarray, bed: float, layer: float, top_gap: float, bottom_gap: float,
+            frames: dict[str, tuple[np.ndarray, np.ndarray]]) -> tuple[float, list[Touch], list[Touch]]:
+    """Where an object's support is: the area it covers on the bed, cm2, the faces it stands on and those it holds up.
+
+    `lines` are the support's (Trace.lines) in the project's millimetres, `bed` the height under which they lie on the
+    bed, `layer` the thicker of the part's layers and the support's. A face is touched where support ends just
+    under it, or starts just over it, within the gap the settings leave and a layer; support that passes a face's
+    edge on its way up touches nothing there.
+    """
+    steps = np.ceil(np.hypot(lines[:, 2] - lines[:, 0], lines[:, 3] - lines[:, 1]) / (CELL / 2)).astype(int) + 1
+    row = np.repeat(np.arange(len(lines)), steps)
+    along = ((np.arange(len(row)) - np.repeat(np.cumsum(steps) - steps, steps)) / np.repeat(np.maximum(steps - 1, 1),
+                                                                                              steps))[:, None]
+    xy = lines[row, :2] + (lines[row, 2:4] - lines[row, :2]) * along
+    height = lines[row, 4]
+    lo = xy.min(0) - 2 * CELL
+    shape = (np.ceil((xy.max(0) - lo) / CELL) + 3).astype(int)
+    cell = ((xy - lo) / CELL).astype(int)
+    floor = min(float(p.tris[:, :, 2].min()) for p in parts)
+    number = cell[:, 0] * shape[1] + cell[:, 1]
+    on_bed = len(np.unique(number[height < bed])) * CELL ** 2 / 100
+    # the cells with support in or beside them, sorted by cell and then height
+    tall = 1e4
+    spots = np.unique(number * tall + np.round(height, 2))
+    beside = np.array([i * shape[1] + j for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    column = np.unique((spots[:, None] + beside * tall).ravel())
+
+    def support(cells: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+        """Whether support lies between two heights in each cell."""
+        return np.searchsorted(column, cells * tall + high) > np.searchsorted(column, cells * tall + low)
+
+    found = {True: [], False: []}
+    for k, part in enumerate(parts):
+        n = np.cross(part.tris[:, 1] - part.tris[:, 0], part.tris[:, 2] - part.tris[:, 0])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        box = part.tris[:, :, :2].min(1), part.tris[:, :, :2].max(1)
+        # a wall is passed, not touched
+        near = (np.abs(n[:, 2]) > 0.17) & (box[1] > lo).all(1) & (box[0] < lo + shape * CELL).all(1)
+        tris, n = part.tris[near], n[near]
+        cells, z, t = rastered(tris, lo, shape)
+        lean = np.hypot(n[t, 0], n[t, 1]) / np.abs(n[t, 2]) * CELL      # a sloping face's rise over a cell
+        past = 2.5 * lean + 1.5 * layer      # above what holds the cells beside, on a slope
+        up = n[t, 2] > 0
+        ends = support(cells, z - top_gap - 1.5 * layer - lean, z + layer / 2 + lean) & \
+            ~support(cells, z + past, z + past + 3 * layer)
+        starts = support(cells, z + layer / 4 - lean, z + bottom_gap + 2.5 * layer + lean) & \
+            ~support(cells, z - past - 3 * layer, z - past) & (z > floor + layer)
+        for stands, hit in ((True, up & starts), (False, ~up & ends)):
+            if hit.any():
+                at = np.stack([lo[0] + (cells[hit] // shape[1] + 0.5) * CELL,
+                               lo[1] + (cells[hit] % shape[1] + 0.5) * CELL, z[hit]], 1)
+                found[stands] += faces(part, at, n[t[hit]], frames.get(part.source))
+    return on_bed, *(sorted(found[k], key=lambda touch: -touch.cm2) for k in (True, False))
+
+
+def faces(part: Solid, at: np.ndarray, normals: np.ndarray, frame: tuple[np.ndarray, np.ndarray] | None) -> list[Touch]:
+    """The touched points of a part, one a cell, gathered into stretches of surface and told in the part's own
+    coordinates: its file's, or its STL's as drawn where `frame` says how to turn them back."""
+    boxes, which = np.unique(np.floor(at / REACH).astype(int), axis=0, return_inverse=True)
+    left = {tuple(v): i for i, v in enumerate(boxes.tolist())}
+    group = np.zeros(len(boxes), int)
+    groups = 0
+    while left:
+        start, i = left.popitem()
+        group[i], todo = groups, [start]
+        while todo:
+            x, y, z = todo.pop()
+            for near in [(x + i, y + j, z + k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]:
+                if near in left:
+                    group[left.pop(near)] = groups
+                    todo.append(near)
+        groups += 1
+    points = (at - part.move) @ part.turn + part.offset
+    # a normal turns with the points, whatever the scale or mirror in between
+    ways = normals @ np.linalg.inv(part.turn).T
+    if frame is not None:
+        points, ways = (points + frame[0]) @ frame[1], ways @ frame[1]
+    out = []
+    of = group[which.ravel()]
+    for g in range(groups):
+        mine = of == g
+        way = ways[mine].sum(0)
+        way = way / max(np.linalg.norm(way), 1e-12)
+        area = float((CELL ** 2 / np.abs(normals[mine][:, 2])).sum()) / 100
+        if area >= 0.05:      # less is the grid's own noise
+            out.append(Touch(part.name, area, tuple(round(float(v), 2) + 0.0 for v in way),
+                             tuple(round(float(v), 1) + 0.0 for v in points[mine].min(0)),
+                             tuple(round(float(v), 1) + 0.0 for v in points[mine].max(0))))
+    return out
+
+
+def made(z: zipfile.ZipFile, plate: str, there: dict[tuple[str, int], tuple[dict[str, str], list[Solid]]], cfg: dict,
+         machine: dict, frames: dict[str, tuple[np.ndarray, np.ndarray]]) -> list[Made]:
+    """The objects of one plate (its body in model_settings) as they print, or, before a slice, what may lift them."""
+    index = metadata(plate).get("plater_id", "1")
+    gcode = f"Metadata/plate_{index}.gcode"
+    traces = None
+    if gcode in z.namelist():
+        with z.open(gcode) as f:
+            traces = traced(io.TextIOWrapper(f, "utf-8", "replace"))
+    first = lambda v: v[0] if isinstance(v, list) else v  # noqa: E731
+    layer_one = float(first(cfg.get("initial_layer_print_height", 0.2)))
+    kinds = cfg.get("filament_type") or []
+    grams = [math.pi / 4 * float(d) ** 2 * float(g) / 1000
+             for d, g in zip(cfg.get("filament_diameter") or [], cfg.get("filament_density") or [])]
+    bed = np.ptp([[float(v) for v in corner.split("x")] for corner in machine["printable_area"]], axis=0) \
+        if machine.get("printable_area") else np.array([256.0, 256.0])
+    open_printer = machine.get("printer_structure") == "i3" or machine.get("printer_model") in OPEN_PRINTERS
+    out = []
+    for body in re.findall(r"<model_instance>(.*?)</model_instance>", plate, re.S):
+        ids = metadata(body)
+        own, parts = there.get((ids.get("object_id"), int(ids.get("instance_id", 0))), ({}, []))
+        name = own.get("name", "?")
+        if own.get("printable") == "0":
+            continue
+        if not parts:
+            print(f"warning: plate {index}: object {name} has no mesh to check", file=sys.stderr)
+            continue
+        tris = np.concatenate([p.tris for p in parts])
+        trace = (traces or {}).get(ids.get("identify_id"))
+        setting = lambda k, default: first(own.get(k, cfg.get(k, default)))  # noqa: E731
+        kind, width = setting("brim_type", "auto_brim"), float(setting("brim_width", 0) or 0)
+        how = f"brim {kind} {width:g} mm"
+        if kind in ("no_brim", "inner_only"):
+            width = 0.0
+            how = f"brim {kind}"
+        elif kind in ("auto_brim", "brim_ears"):
+            # the studio's own width, or ears where they were painted: what the slice has
+            width = 0.0
+            how = f"brim {kind}, not sliced"
+            if trace:
+                sides = [a - b for a, b in zip(trace.foot[:2], trace.brim[:2])] + \
+                        [b - a for a, b in zip(trace.foot[2:], trace.brim[2:])]
+                width = float(max(math.ceil(max(sides)), 0)) if trace.brim[0] < math.inf else 0.0
+                how = f"brim {kind}, which gives it {f'{width:g} mm' if width else 'none'}"
+        # on a raft the part does not stand on the bed
+        raft = int(setting("raft_layers", 0) or 0) > 0
+        risks = [] if raft else adhesion(name, tris, layer_one,
+                                         [kinds[p.filament - 1] for p in parts if p.filament <= len(kinds)], width,
+                                         how, open_printer)
+        weights = {n: mm * grams[n - 1] for n, mm in sorted(trace.fed.items())} if trace else {}
+        support = {n: mm * grams[n - 1] for n, mm in sorted(trace.support.items())} if trace else {}
+        on_bed, on_part, under = 0.0, [], []
+        if trace and trace.lines:
+            lines = np.array(trace.lines)
+            # the project sets its plates side by side, a fifth of a bed apart; the G-code knows only its own
+            middle = tris[:, :, :2].reshape(-1, 2)
+            away = (middle.min(0) + middle.max(0) - trace.walls[:2] - trace.walls[2:]) / 2
+            lines[:, :4] += np.tile(np.round(away / (1.2 * bed)) * 1.2 * bed, 2)
+            layer = float(setting("layer_height", 0.2))
+            floor = float(tris[:, :, 2].min())
+            if raft:      # the G-code has the part on it, the project on the bed
+                lift = trace.low - layer
+                lines[:, 4] -= lift
+                floor -= lift
+            on_bed, on_part, under = touched(parts, lines, floor + layer_one + layer / 2, max(layer, trace.thick),
+                                             float(setting("support_top_z_distance", 0.2)),
+                                             float(setting("support_bottom_z_distance", 0.2)), frames)
+        out.append(Made(name, weights, support, trace.seconds if trace else 0.0, on_bed, on_part, under, risks))
+    return out
+
+
+def plates_made(z: zipfile.ZipFile, cfg: dict, machine: dict,
+                frames: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> dict[str, list[Made]]:
+    """Every plate's objects as they print, by the plate's number."""
+    there = solids(z)
+    ms = z.read("Metadata/model_settings.config").decode()
+    return {metadata(plate).get("plater_id", "1"): made(z, plate, there, cfg, machine, frames or {})
+            for plate in re.findall(r"<plate>(.*?)</plate>", ms, re.S)}
+
+
+def read_slice(path: Path, studio: Studio,
+               frames: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> list[tuple[Sliced, str, list[str]]]:
+    """The plates of a sliced .3mf, each with its body in slice_info and its filaments on an extruder not made for
+    them. `frames` (from `drawn`) tells its parts in their STLs' coordinates."""
+    with zipfile.ZipFile(path) as z:
+        info = z.read("Metadata/slice_info.config").decode()
+        cfg = json.loads(z.read("Metadata/project_settings.config"))
+        names = {i: unescape(name, {"&quot;": '"'}) for i, name in re.findall(
+            r'<metadata key="plater_id" value="(\d+)"/>\s*<metadata key="plater_name" value="([^"]*)"/>',
+            z.read("Metadata/model_settings.config").decode())}
+        printer = cfg.get("printer_settings_id")
+        machine = flattened(studio, "machine", printer) if printer in presets(studio, "machine") else {}
+        parts = plates_made(z, cfg, machine, frames)
+    known = presets(studio, "filament")
+    filaments = [flattened(studio, "filament", f) if f in known else {} for f in cfg.get("filament_settings_id") or []]
+    out = []
+    for body in re.findall(r"<plate>(.*?)</plate>", info, re.S):
+        own = metadata(body)
+        metres = {int(i): float(m) for i, m in re.findall(r'<filament id="(\d+)"[^>]*used_m="([\d.]+)"', body)}
+        weights = {int(i): float(g) for i, g in re.findall(r'<filament id="(\d+)"[^>]*used_g="([\d.]+)"', body)}
+        index = own["index"]
+        out.append((Sliced(names.get(index, index), int(own.get("prediction") or 0) / 60.0,
+                           float(own.get("weight") or 0), metres, filament_nozzles(body), weights,
+                           parts.get(index, [])), body, misplaced(body, machine, filaments)))
+    return out
+
+
+def sliced(path: Path, studio: Studio,
+           frames: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> list[Sliced]:
+    """The project at `path` sliced as it stands, every plate: its time, weight and filament, and its objects. A
+    plate the studio cannot slice stops here with its reasons; a filament on an extruder not made for it is warned
+    of. `frames` as in `read_slice`."""
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         done = run(studio, ["--slice", "0", "--export-3mf", "sliced.3mf", "--outputdir", tmp,
@@ -661,27 +1274,38 @@ def sliced(path: Path, studio: Studio) -> list[Sliced]:
             why = [ln for ln in (done.stdout + done.stderr).splitlines()
                    if "can't be printed" in ln or "Object:" in ln or "error" in ln.lower()]
             raise SystemExit(f"{path.name} does not slice ({done.returncode}):\n  " + "\n  ".join(why[-8:]))
-        with zipfile.ZipFile(work / "sliced.3mf") as z:
-            info = z.read("Metadata/slice_info.config").decode()
-            cfg = json.loads(z.read("Metadata/project_settings.config"))
-            names = {i: unescape(name, {"&quot;": '"'}) for i, name in re.findall(
-                r'<metadata key="plater_id" value="(\d+)"/>\s*<metadata key="plater_name" value="([^"]*)"/>',
-                z.read("Metadata/model_settings.config").decode())}
-    printer = cfg.get("printer_settings_id")
-    machine = flattened(studio, "machine", printer) if printer in presets(studio, "machine") else {}
-    known = presets(studio, "filament")
-    filaments = [flattened(studio, "filament", f) if f in known else {} for f in cfg.get("filament_settings_id") or []]
-    out = []
-    for body in re.findall(r"<plate>(.*?)</plate>", info, re.S):
-        for what in misplaced(body, machine, filaments):
+        plates = read_slice(work / "sliced.3mf", studio, frames)
+    for _, _, wrong in plates:
+        for what in wrong:
             print(f"warning: {path.name}: {what} - give every filament its `nozzle`", file=sys.stderr)
-        index = re.search(r'key="index" value="(\d+)"', body).group(1)
-        seconds = int(re.search(r'key="prediction" value="(\d+)"', body).group(1))
-        grams = float(re.search(r'key="weight" value="([\d.]+)"', body).group(1))
-        metres = {int(i): float(m) for i, m in re.findall(r'<filament id="(\d+)"[^>]*used_m="([\d.]+)"', body)}
-        weights = {int(i): float(g) for i, g in re.findall(r'<filament id="(\d+)"[^>]*used_g="([\d.]+)"', body)}
-        out.append(Sliced(names.get(index, index), seconds / 60.0, grams, metres, filament_nozzles(body),
-                          weights))
+    return [plate for plate, _, _ in plates]
+
+
+def counted(lines: Iterable[str]) -> list[str]:
+    """Each line once, with how many times it came."""
+    return [f"{n} x {line}" if n > 1 else line for line, n in Counter(lines).items()]
+
+
+def support_lines(made: Made, most: int = 4) -> list[str]:
+    """What an object's support weighs, where it stands and what it touches: none for an object without."""
+    if not made.support:
+        return []
+
+    def told(touch: Touch) -> str:
+        way = next((f"{'-' if v < 0 else '+'}{axis}" for axis, v in zip("xyz", touch.faces) if abs(v) > 0.98),
+                   "(" + ", ".join(f"{v:g}" for v in touch.faces) + ")")
+        box = ", ".join(f"{axis} {a:g} to {b:g}" for axis, a, b in zip("xyz", touch.lo, touch.hi))
+        return f"{touch.cm2:.1f} cm²{f' of {touch.part}' if touch.part != made.name else ''} facing {way} at {box}"
+
+    def listed(touches: list[Touch]) -> list[str]:
+        more = touches[most:]
+        return [told(t) for t in touches[:most]] + \
+            ([f"{len(more)} smaller, {sum(t.cm2 for t in more):.1f} cm²"] if more else [])
+
+    stands = ([f"the bed ({made.on_bed:.1f} cm²)"] if made.on_bed else []) + (["the part"] if made.on_part else [])
+    out = [f"{made.name}: support {sum(made.support.values()):.1f} g, stands on {' and '.join(stands) or 'neither found'}"]
+    out += [f"  stands on {line}" for line in listed(made.on_part)]
+    out += [f"  holds up {line}" for line in listed(made.under)]
     return out
 
 
@@ -720,7 +1344,7 @@ def fit_test(items: Iterable[Item], names: Iterable[str], filament: int = 1, gro
 def plan(items: Iterable[Item], filaments: list[Filament], studio: Studio, *, process: dict[str, str] | None = None,
          base_process: str = "", printer: str = Project.printer, bed_type: str = Project.bed_type,
          holes: dict[str, float] | None = None, outlines: dict[str, float] | None = None, fill: float = 0.42,
-         margin: float = 8.0, alone: float = 120.0, slender: float = 2.9) -> Project:
+         margin: float = 8.0, alone: float = 120.0, slender: float = SLENDER) -> Project:
     """The project that prints every item in its count, on plates of one group and one filament each.
 
     A plate is filled, the tallest parts first, until the rectangles round its parts, each `margin` mm larger, take
@@ -820,6 +1444,79 @@ def report_stock(stocks: list[Stock]) -> None:
     print(f"to buy: {sum(s.spools for s in stocks)} spool(s)")
 
 
+def cost(*built: tuple[Project, list[Sliced]], spool_price: float | dict[str, float] | None = None,
+         spool: float = 1000.0, watts: float | None = None, kwh_price: float | None = None,
+         hour_price: float | None = None, failure: float = 0.0, margin: float = 0.0, start: float = 2.0) -> list[Cost]:
+    """What each plate of projects costs, and each part on it, from their slices. What is not given is left out.
+
+    `spool_price` is a spool's, of `spool` grams: one for every filament, or by material ("Bambu PLA Basic"); a
+    material without one is named in `unpriced`. `watts` is the printer's mean draw while it prints, `kwh_price`
+    the electricity's, `hour_price` the machine's for an hour of printing. `failure` is the share of the work
+    expected to be thrown away, added to the cost; `margin` the share added on top of both (0.3: 30 % more).
+    `start` is the grams a plate loses to loading each filament, as in `stock`: leave out `stock`'s `spare` here,
+    `failure` stands for it.
+
+    A part pays for its own filament with its support and brim, and shares what belongs to no part: the starts, the
+    purge and the prime tower of a filament by the grams it has of it, or by time where no part has any; the plate's time by the time of its own
+    moves.
+    """
+    if (watts is None) != (kwh_price is None):
+        raise SystemExit("electricity takes both `watts` and `kwh_price`")
+    prices = spool_price.values() if isinstance(spool_price, dict) else [spool_price]
+    if spool <= 0 or any((v or 0) < 0 for v in (*prices, watts, kwh_price, hour_price, failure, margin, start)):
+        raise SystemExit("a cost takes a spool above 0 g, and no price or share below 0")
+    out = []
+    for project, slices in built:
+        for s in slices:
+            hours = s.minutes / 60.0
+            per_hour = hour_price or 0.0
+            power = (watts or 0.0) / 1000.0 * (kwh_price or 0.0)
+
+            def priced(name: str, material: float, hours: float, unpriced: Iterable[str], parts: list[Cost]) -> Cost:
+                electricity, machine = hours * power, hours * per_hour
+                lost = (material + electricity + machine) * failure
+                return Cost(name, material, electricity, machine, lost,
+                            (material + electricity + machine + lost) * margin, tuple(sorted(set(unpriced))), parts)
+
+            spent, unpriced = {}, {}
+            for number, grams in s.weights.items():
+                material = project.filaments[number - 1].profile.split(" @")[0]
+                price = spool_price.get(material) if isinstance(spool_price, dict) else spool_price
+                if price is None:
+                    unpriced[number] = material
+                spent[number] = (grams + start) * (price or 0.0) / spool
+            own = {n: sum(m.weights.get(n, 0.0) for m in s.parts) for n in spent}
+            seconds = sum(m.seconds for m in s.parts)
+            parts = []
+            for m in s.parts:
+                time = m.seconds / seconds if seconds else 1 / len(s.parts)
+                # a filament no part has, only the tower: by time
+                material = sum(price * (m.weights.get(n, 0.0) / own[n] if own[n] else time) for n, price in spent.items())
+                parts.append(priced(m.name, material, hours * time, [unpriced[n] for n in m.weights if n in unpriced], []))
+            out.append(priced(s.plate, sum(spent.values()), hours, unpriced.values(), parts))
+    return out
+
+
+def report_cost(costs: list[Cost]) -> None:
+    """The lines that say what the plates and their parts cost."""
+    names = {"material": "material", "electricity": "electricity", "machine": "machine", "failure": "failures",
+             "margin": "margin"}
+    for c in costs:
+        shares = ", ".join(f"{label} {getattr(c, k):.2f}" for k, label in names.items() if getattr(c, k))
+        print(f"plate {c.name}: {c.total:.2f} ({shares or 'nothing priced'})")
+        same: dict[str, list[float]] = {}
+        for part in c.parts:
+            same.setdefault(part.name, []).append(part.total)
+        for name, totals in same.items():
+            each = f"{len(totals)} x {name}: {sum(totals) / len(totals):.2f} each" if len(totals) > 1 else \
+                f"{name}: {totals[0]:.2f}"
+            print(f"  {each}")
+    print(f"total: {sum(c.total for c in costs):.2f}")
+    if left := sorted({m for c in costs for m in c.unpriced}):
+        print(f"no spool price, left out: {', '.join(left)}")
+
+
+
 def printed(path: Path) -> list[tuple[str, list[tuple[str, int]]]]:
     """What a written .3mf prints: each plate's name, and the name and filament (its first part's) of every object on
     it. An object counts only where the plate, the build list and its meshes are all there."""
@@ -863,9 +1560,10 @@ def verify(path: Path, items: Iterable[Item]) -> list[str]:
 
 
 def build(project: Project, studio: Studio, out: Path) -> list[Sliced]:
-    """The project written to `out`, checked, and sliced: each plate's time, weight and filament."""
+    """The project written to `out`, checked, and sliced: each plate's time, weight and filament, and its parts as
+    they print."""
     export(project, studio, out)
-    return sliced(out, studio)
+    return sliced(out, studio, drawn(project))
 
 
 def report(out: Path, project: Project, plates: list[Sliced]) -> None:
@@ -886,3 +1584,7 @@ def report(out: Path, project: Project, plates: list[Sliced]) -> None:
                   f"{' [' + own + ']' if own else ''}"] += 1
         for line, copies in lines.items():
             print(f"    {f'{copies} x ' if copies > 1 else ''}{line}")
+        for line in counted(line for made in p.parts for line in support_lines(made)):
+            print(f"    {line}")
+        for line in counted(risk for made in p.parts for risk in made.risks):
+            print(f"  ! {line}")

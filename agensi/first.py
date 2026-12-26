@@ -1,6 +1,7 @@
 """What a script needs before anything else, or what to install."""
 import sys
 import sysconfig
+import warnings
 from pathlib import Path
 
 if sys.version_info < (3, 9):
@@ -14,6 +15,8 @@ except ImportError:
                          "  .venv/bin/python -m pip install numpy\n  .venv/bin/python <this script> ...") from None
     raise SystemExit(f"numpy is missing. Install it, then run the script again:\n  \"{sys.executable}\" -m pip install "
                      "numpy") from None
+# numpy 2.0 on a Mac warns of a division or an overflow in products of plain finite numbers
+warnings.filterwarnings("ignore", ".* encountered in matmul", RuntimeWarning)
 for stream in (sys.stdout, sys.stderr):
     # a Windows console may lack the characters of a part's name
     if hasattr(stream, "reconfigure"):

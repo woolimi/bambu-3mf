@@ -12,6 +12,7 @@
 | `Metadata/project_settings.config` | JSON. printer·process·filament 를 합친 전체 설정(약 580 key) |
 | `Metadata/model_settings.config` | XML. 개체·부품 이름, 개체별 설정, 부품 `mesh_stat`, plate 목록 |
 | `Metadata/slice_info.config` | slice 결과(plate 별 `prediction` 초·`weight` g·filament `used_m`/`used_g`). export 만 하면 비어 있다 |
+| `Metadata/plate_N.gcode` | slice 한 G-code. `; OBJECT_ID:` 와 `; stop printing object` 의 번호가 `model_settings` 의 `identify_id` 이고, `; FEATURE:` 가 Support·Support interface·Brim·Prime tower 를 가른다 |
 | `Metadata/filament_sequence.json` | plate 별 filament 순서 |
 | `Metadata/plate_N.png` 등 | 썸네일. CLI export 는 안 만들고 GUI 가 열 때 다시 그린다 |
 
@@ -54,6 +55,8 @@
   같은 전역 key 를 개체에 적으면 GUI·slicer 가 조용히 무시한다.
 - 부품(part) 단위 metadata 는 region key 만 먹는다. 여러 부품으로 된 개체는 개체 단위에 적는다.
 - 여러 부품으로 된 개체의 filament 는 부품 단위 `extruder` 에서 읽는다. 개체 단위 `extruder` 는 없거나 첫 부품과 다를 수 있다.
+- 부품 mesh 의 좌표에 `source_offset_x/y/z` 를 더하면 불러온 원본 파일의 좌표가 된다.
+- G-code 의 좌표는 plate 하나의 bed 기준이고, `3D/3dmodel.model` 의 build item 은 plate 를 bed 크기의 1.2 배 간격으로 늘어놓은 좌표다.
 - `mesh_stat` 의 `face_count` 가 넣은 삼각형 수와 다르거나 repair 칸이 0 이 아니면 studio 가 mesh 를 고친 것이다.
 
 ## CLI

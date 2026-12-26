@@ -1,10 +1,11 @@
 """What a Bambu Studio project (.3mf) will print with: the settings the studio's window takes from it, each part's
-own settings and shape, flags on what to look at, and the time and weight of every plate.
+own settings, shape and support, flags on what to look at, the time and weight of every plate, and what it costs.
 
     python3 review_3mf.py project.3mf [more.3mf ...] [--json] [--studio PATH]
+    python3 review_3mf.py project.3mf --spool-price 20 --watts 150 --kwh-price 0.3 --hour-price 0.5
 
 A flag marks a plate the printer does not take, a preset of another printer, a filament on a nozzle that cannot print
-it, a key a part cannot hold, a repaired mesh, a tall part on a small footprint with a narrow brim, and support off over
+it, a key a part cannot hold, a repaired mesh, a part that may lift off the bed or fall over, and support off over
 downward faces. The time of a plate of two filaments or more leaves its prime tower out.
 """
 from __future__ import annotations
@@ -52,7 +53,7 @@ def system_presets(cfg: dict, studio: b.Studio) -> list[str]:
     return notes
 
 
-def reviewed(path: Path, studio: b.Studio) -> dict:
+def reviewed(path: Path, studio: b.Studio, prices: dict | None = None) -> dict:
     if not path.is_file():
         raise SystemExit(f"no file {path}: correct the path")
     if not zipfile.is_zipfile(path):
@@ -72,7 +73,7 @@ def reviewed(path: Path, studio: b.Studio) -> dict:
             with zipfile.ZipFile(copy, "w", zipfile.ZIP_DEFLATED) as z:
                 for item, data in files:
                     z.writestr(item, json.dumps(cfg).encode() if item.filename == SETTINGS else data)
-            out = r.review(copy, studio)
+            out = r.review(copy, studio, prices)
         except SystemExit as e:
             wrong = str(e)
         except (KeyError, AttributeError, ValueError, StopIteration, ET.ParseError, zipfile.BadZipFile,
@@ -92,11 +93,13 @@ def main() -> None:
     ap.add_argument("projects", nargs="+", type=Path)
     ap.add_argument("--json", action="store_true", help="one JSON line a project")
     ap.add_argument("--studio", type=Path, help="Bambu Studio's .app, folder or program (default: its usual place)")
+    r.price_options(ap)
     a = ap.parse_args()
+    prices = r.prices_asked(ap, a)
     studio = at.find_studio(a.studio)
     for path in a.projects:
-        out = reviewed(path.expanduser(), studio)
-        print(json.dumps(out, ensure_ascii=False)) if a.json else r.show(out)
+        out = reviewed(path.expanduser(), studio, prices)
+        print(json.dumps(out, ensure_ascii=False, default=r.plain)) if a.json else r.show(out)
 
 
 if __name__ == "__main__":

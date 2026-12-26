@@ -36,6 +36,10 @@ left in English. The Python module and its docstrings are in English.
   sized to the printer's bed, gives slender parts a brim, and `stock` says how many spools to buy. A fit-test plate
   can go first, and the hole and outline corrections it shows go into every copy. `verify` reads the written file
   back and names any part that is missing.
+- **Told before you print.** Every build and review names the parts likely to lift or fall over, with the numbers and
+  what to change: tall on a small base, long in a material that shrinks (ABS, ASA, PC, PA, PETG), or a first layer too
+  small to hold. It weighs each part's support and says where it stands and which faces it touches, in the part's own
+  coordinates. Given prices, it says what each plate and part costs. See [Before you print](#before-you-print).
 - **Settings from what each part does.** Before any setting, each part gets a card: what it carries, how it is
   loaded, what mates with it (self-tapping screws, press-fit pockets, snaps, faces on the bed), and where it works
   (heat, outdoors, in the hand). Material, walls, infill, support, brim and orientation follow from the card.
@@ -125,6 +129,42 @@ report_stock(stock((project, slices)))         # grams with starts and spare, an
 
 A plate holds one filament and is filled to 42 % of the bed. Parts taller than 120 mm stand alone. These limits, the
 brim's and the spool count's are arguments; `SKILL.md` §1 lists them.
+
+### Before you print
+
+A build's report, and a review, end each plate with what to look at:
+
+```
+    arm: support 10.4 g, stands on the bed (12.3 cm²) and the part
+      stands on 9.7 cm² facing +z at x 10.4 to 59.9, y 0.3 to 19.3, z 5 to 5
+      holds up 16.0 cm² facing -z at x 7.9 to 89.9, y 0.3 to 19.8, z 30 to 30
+  ! bar: 201 mm of ABS on the bed with 4 sharp corner(s), brim auto_brim, which gives it none: ABS shrinks and can
+    lift the ends from 100 mm on. Set brim_type outer_only, brim_width 8, brim_object_gap 0, or paint brim ears on the
+    corners; glue the plate; keep the door and lid closed, the chamber at 40 °C or more
+```
+
+These are read from the slice, so the brim is the one the studio really made. Faces are told to about a millimetre, in
+the STL's coordinates; a review tells them in those of the file the project was made from. Where the limits come from,
+and which are our own judgement, is in `references/print-settings.md`.
+
+`cost` prices plates and parts from the same slices, for one project or many. Every price is an argument in your own
+currency, and what you leave out is left out of the sum:
+
+```python
+from bambu3mf import cost, report_cost
+
+report_cost(cost((project, slices), spool_price={"Bambu PETG Basic": 25, "Bambu PLA Basic": 20},
+                 watts=150, kwh_price=0.3, hour_price=0.5, failure=0.05, margin=0.3))
+```
+
+For a project you already have:
+
+```bash
+python3 scripts/review_3mf.py part.3mf --spool-price 20 --watts 150 --kwh-price 0.3 --hour-price 0.5 --margin 0.3
+```
+
+A part pays for its own filament with its support and brim. Starts and the prime tower are shared by weight (by time, for a filament no part has), and the
+plate's time by how long the nozzle works on each part, so the parts add up to the plate.
 
 The defaults are a P2S with a 0.4 mm nozzle, its default process (`0.20mm Standard @BBL P2S`) and the Textured PEI
 plate. For another printer set `printer`, by its machine profile's name (`"Bambu Lab A1 mini 0.6 nozzle"`): the process
