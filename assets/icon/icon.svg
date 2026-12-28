@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38c486"/><stop offset="1" stop-color="#10855a"/></linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9f8f0"/></linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cdeedd"/></linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dcf3e7"/><stop offset="1" stop-color="#acdfc5"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ground)"/>
+  <!-- three printed layers in isometric view -->
+  <path fill="url(#left)" d="M116 301 256 373V419L116 347Z"/>
+  <path fill="url(#right)" d="M256 373 396 301V347L256 419Z"/>
+  <path fill="url(#left)" d="M116 233 256 305V351L116 279Z"/>
+  <path fill="url(#right)" d="M256 305 396 233V279L256 351Z"/>
+  <path fill="url(#left)" d="M116 165 256 237V283L116 211Z"/>
+  <path fill="url(#right)" d="M256 237 396 165V211L256 283Z"/>
+  <path fill="url(#top)" d="M256 93 396 165 256 237 116 165Z"/>
+</svg>
