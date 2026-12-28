@@ -112,6 +112,9 @@ SLENDER = 2.9
 # a section is worth checking under this area, cm2, that is this many times smaller than one above it with as many times
 # its side standing on it, or than one below it with STEM times its side
 NECK_CM2, NECK, STEM = 1.0, 3.0, 8.0
+# two faces that close on each other by this many degrees or more make a wedge, not a thin wall or a narrow gap: a chamfer
+# closes on the wall beside it by 30 or more, a wall drawn with draft by a few
+WEDGE = 25.0
 # faces turned down are many from this area, cm2, and this share of the surface, or this weight of support for the part's own
 MUCH_CM2, MUCH_SHARE, MUCH_HELD = 1.0, 0.1, 0.2
 # a first layer smaller than this, cm2, or than this share of the part's outline seen from above, holds too little
@@ -934,7 +937,7 @@ def traced(gcode: Iterable[str]) -> dict[str, Trace]:
 
 def section(tris: np.ndarray, height: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The lines a mesh's surface makes at a height, the solid on their left: their starts, their ends, and how far the
-    surface leans there, 0 for an upright wall to 1."""
+    surface leans there, 0 for an upright wall to 1 for one facing up and -1 for one facing down."""
     above = tris[:, :, 2] >= height
     count = above.sum(1)
     cut = tris[(count == 1) | (count == 2)]
@@ -955,7 +958,7 @@ def section(tris: np.ndarray, height: float) -> tuple[np.ndarray, np.ndarray, np
     n = np.cross(cut[:, 1] - cut[:, 0], cut[:, 2] - cut[:, 0])
     along = ends[1] - ends[0]
     back = along[:, 1] * n[:, 0] - along[:, 0] * n[:, 1] < 0      # the outside is on the right
-    lean = np.abs(n[:, 2]) / np.maximum(np.linalg.norm(n, axis=1), 1e-12)
+    lean = n[:, 2] / np.maximum(np.linalg.norm(n, axis=1), 1e-12)
     return np.where(back[:, None], ends[1], ends[0]), np.where(back[:, None], ends[0], ends[1]), lean
 
 
@@ -1119,12 +1122,13 @@ def within(points: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.ndarray
 def narrow(start: np.ndarray, end: np.ndarray, lean: np.ndarray, wall: float, gap: float
            ) -> dict[str, tuple[float, np.ndarray, int]]:
     """The narrowest wall ("thin") under `wall` and the narrowest gap under `gap` in a section: how wide, its middle,
-    and the line it was seen from. Two upright faces turned to each other make one, over a millimetre or so; the point
-    of a wedge does not."""
+    and the line it was seen from. Two steep faces that run nearly alongside each other make one, over a
+    millimetre or so, upright or both leaning one way; the point of a wedge and the edge a chamfer or a countersink runs
+    out to do not."""
     way = end - start
     long = np.hypot(*way.T)
     step = max(0.2, float(long.sum()) / 20_000)
-    good = (long > 1e-6) & (lean < 0.7)
+    good = (long > 1e-6) & (np.abs(lean) < 0.7)
     many = np.where(good, np.ceil(long / step), 0).astype(int)
     share = long / np.maximum(many, 1)
     line = np.repeat(np.arange(len(long)), many)
@@ -1133,6 +1137,7 @@ def narrow(start: np.ndarray, end: np.ndarray, lean: np.ndarray, wall: float, ga
     part = (np.arange(len(line)) - np.repeat(np.cumsum(many) - many, many) + 0.5) / many[line]
     at = start[line] + way[line] * part[:, None]
     out = np.stack([way[line, 1], -way[line, 0]], 1) / long[line][:, None]
+    tilt = np.degrees(np.arcsin(np.clip(lean[line], -1, 1)))
     # points of cells side by side, as wide as what is looked for
     cell = np.floor((at - at.min(0)) / max(wall, gap)).astype(np.int64) + 1
     row = int(cell[:, 1].max()) + 2
@@ -1144,7 +1149,7 @@ def narrow(start: np.ndarray, end: np.ndarray, lean: np.ndarray, wall: float, ga
         count = np.searchsorted(key[order], key + beside, "right") - first
         p = np.repeat(np.arange(len(line)), count)
         q = order[np.arange(len(p)) - np.repeat(np.cumsum(count) - count, count) + first[p]]
-        facing = (out[p] * out[q]).sum(1) < -0.9
+        facing = ((out[p] * out[q]).sum(1) < -0.9) & (np.abs(tilt[p] + tilt[q]) < WEDGE)
         p, q = p[facing], q[facing]
         to = at[q] - at[p]
         far, aside = (to * out[p]).sum(1), np.abs(to[:, 0] * out[p, 1] - to[:, 1] * out[p, 0])

@@ -23,11 +23,11 @@ Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, wi
 
 ## Version
 
-1.4.0
+1.4.1
 
 ## Changelog
 
-The summary page is now a dashboard: totals and bars at the top, every part's settings in a table under the plates, and a sidebar that follows as you scroll when it fits the window. A quick look at each shape marks places worth checking on the parts themselves, and the page says which checks were not run. Warnings now stand out in red.
+The summary page now says more exactly what each check not run would do, and the quick look no longer takes the edge of a chamfer or a countersink for a thin wall.
 
 ## Tags
 

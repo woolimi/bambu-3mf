@@ -6,7 +6,7 @@ import pytest
 
 import bambu3mf as b
 import check_printers as c
-from test_agensi import ARM as DRAWN
+from test_agensi import ARM as DRAWN, prism
 
 # its faces outward, as the studio turns them
 ARM = DRAWN[:, ::-1]
@@ -52,11 +52,73 @@ def test_a_wall_is_seen_at_an_angle_and_the_point_of_a_wedge_is_not():
     assert not look(roof)
 
 
+def cone_ring(outer, low, high, tall, n=24):
+    """A disc with a hole through it that is `low` wide at the bottom and `high` at the top, turned in `n` steps."""
+    a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    rings = [np.stack([r * np.cos(a), r * np.sin(a), np.full(n, z)], 1) for r, z in ((outer, 0), (outer, tall), (high, tall), (low, 0))]
+    out = []
+    for p, q in zip(rings, rings[1:] + rings[:1]):
+        for k in range(n):
+            j = (k + 1) % n
+            out += [(p[k], p[j], q[j]), (p[k], q[j], q[k])]
+    return np.array(out)
+
+
+def wedge(degrees, land, tall=4.0):
+    """A block with one side cut back by a chamfer of so many degrees from upright, to a `land` left at the top."""
+    back = tall * np.tan(np.radians(degrees))
+    return prism([(0, 0), (land + back, 0), (land, tall), (0, tall)], [(0, 1, 2), (0, 2, 3)], 30)[:, ::-1]
+
+
+def plate(chamfer):
+    """A plate 40 wide and 6 thick with a chamfer all round its top."""
+    low, mid, high = ([(m, m, z), (40 - m, m, z), (40 - m, 40 - m, z), (m, 40 - m, z)] for m, z in ((0, 0), (0, 6 - chamfer), (chamfer, 6)))
+    out = [(low[0], low[2], low[1]), (low[0], low[3], low[2]), (high[0], high[1], high[2]), (high[0], high[2], high[3])]
+    for p, q in ((low, mid), (mid, high)):
+        for k in range(4):
+            j = (k + 1) % 4
+            out += [(p[k], p[j], q[j]), (p[k], q[j], q[k])]
+    return np.array(out, float)
+
+
+def test_the_edge_a_chamfer_or_a_countersink_runs_out_to_is_not_thin():
+    assert not look(plate(2)) and not look(cone_ring(20, 2, 6, 4))
+    # running out at the side of the part, each drawn a little steeper than its slope by how it is cut
+    for high in (9.7, 9.9):
+        assert "thin" not in look(cone_ring(10, high - 4, high, 4))
+    for degrees in (30, 41, 44, 45, 60):
+        assert "thin" not in look(wedge(degrees, 0.2)), degrees
+
+
+def test_a_thin_wall_with_draft_or_leaning_is_seen():
+    def wall(low, high, off=0.0, tall=10.0):
+        """`low` wide at its foot and `high` at its top, which stands `off` to the side."""
+        side = [(0, 0), (low, 0), ((low + high) / 2 + off, tall), ((low - high) / 2 + off, tall)]
+        return prism(side, [(0, 1, 2), (0, 2, 3)], 20)[:, ::-1] + [10, 10, 5]
+    # 5 degrees on each side, and on one
+    both, one = (2 * np.tan(np.radians(5)) * 10 / k for k in (1, 2))
+    assert "thin" in look(FOOT, wall(0.4 + both, 0.4)) and "thin" in look(FOOT, wall(0.4 + one, 0.4, -one / 2))
+    assert "about 0.6 mm" in look(FOOT, wall(0.6, 0.6))["thin"].text
+    # both faces lean the same way
+    assert "about 0.6 mm" in look(FOOT, wall(0.6, 0.6, off=7))["thin"].text
+
+
 def test_a_narrow_gap_is_seen_and_a_line_wide_one_is_not():
     def slot(wide):
         return look(FOOT, c.box((10, 10, 5), (30, 15, 15)), c.box((10, 15 + wide, 5), (30, 20 + wide, 15)))
     assert set(slot(0.2)) == {"gap"} and "about 0.2 mm" in slot(0.2)["gap"].text
     assert "about 0.37 mm" in slot(0.37)["gap"].text and not slot(0.4)
+
+
+def test_a_gap_with_draft_is_seen_and_the_bottom_of_a_groove_is_not():
+    def groove(degrees, tall=4.0):
+        """Two blocks 0.1 mm apart at the bottom, each side leaning away by so many degrees."""
+        off = tall * np.tan(np.radians(degrees))
+        left = prism([(0, 0), (20, 0), (20 - off, tall), (0, tall)], [(0, 1, 2), (0, 2, 3)], 20)[:, ::-1]
+        right = prism([(20.1, 0), (40, 0), (40, tall), (20.1 + off, tall)], [(0, 1, 2), (0, 2, 3)], 20)[:, ::-1]
+        return look(left, right)
+    assert "gap" in groove(0) and "gap" in groove(2) and "gap" in groove(5)
+    assert "gap" not in groove(15) and "gap" not in groove(40)
 
 
 def test_how_long_a_thin_place_is_does_not_hang_on_how_finely_it_is_cut():

@@ -3,12 +3,15 @@ import base64
 import copy
 import json
 import html
+import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from collections import Counter
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -18,7 +21,7 @@ import build_agensi as g
 import check_printers as c
 import summary_page as s
 from conftest import ROOT
-from test_agensi import ARM, alone, loaded, prism
+from test_agensi import ARM, alone, ascii_stl, loaded, prism
 
 #: what the rig's slice is worth checking for: whose it is, and what kind
 DOUBTS = [("held", "side")]
@@ -72,23 +75,86 @@ def test_what_is_not_checked_names_the_other_skill_or_the_check_beside_it(tmp_pa
     page = loaded(tmp_path / "summary_page.py")
     out = tmp_path / "my rig.3mf"
     of = out, 6, 5, 2, "0.4"
-    without, short = page.unchecked(*of), page.card(out, 3)
+    of = out, [], *of[1:]
+    without, short = page.unchecked(*of), page.card(out, [], 3)
     # the skill and the line to give an agent in both, the comparison, open, in the section alone
     for text in (without, short):
         assert f">{page.PRO}</h3>" in text and f"<code>{page.ASK}</code>" in text and "preflight.py" not in text and "<details" not in text
     assert without.count("<tbody><tr>") == 1 and without.count('aria-label="Yes"') == \
         len(page.FEATURES) + sum(free for _, free in page.FEATURES)
     assert "<table" not in short and "<li>" not in short and '<a class="what" href="#unchecked">What Pro checks</a>' in short
-    assert "3 places worth checking on this project, 4 checks not run</h2>" in short and "4 checks not run on this project</h2>" in page.card(out, 0)
+    assert "3 places worth checking on this project, 4 checks not run</h2>" in short and "4 checks not run on this project</h2>" in page.card(out, [], 0)
     (tmp_path / "preflight.py").touch()
-    beside, command = page.unchecked(*of), page.card(out, 3)
+    beside, command = page.unchecked(*of), page.card(out, [], 3)
     for text in (beside, command):
-        assert "<h2>Next: run the check</h2>" in text and "python3 preflight.py &#x27;my rig.3mf&#x27;" in text
+        assert "<h2>Next: run the check</h2>" in text and "python3 preflight.py &#x27;my rig.3mf&#x27;</code>" in text and page.NO_STL in text
         assert "Agensi" not in text and "Pro" not in text and "PRO" not in text and "<table" not in text
     for text in (without, beside):
         assert all(f"<h3>{what}</h3>" in text for what in page.UNCHECKED) and text.count("<li>") == len(page.UNCHECKED)
-        assert "6 parts on 2 plates, none checked" in text and "0.4 mm nozzle" in text and "5 different parts" in text and "<a" not in text
+        assert "6 parts on 2 plates, none checked" in text and "0.4 mm nozzle" in text and "5 different parts" in text and "need" in text.split("STL files in their assembled places")[0] and "<a" not in text
     assert all("$" not in text and text.count('class="copy"') == 1 for text in (without, short, beside, command))
+
+
+def test_each_kind_of_thing_worth_checking_is_told_what_the_check_does_about_it():
+    told = {"thin": s.SHAPES, "gap": s.SHAPES, "neck": s.SHAPES, "side": s.SIDES, "support": s.STANDS}
+    for kind, lines in told.items():
+        for checker in (False, True):
+            assert f'<p class="with">{lines[checker]}</p>' in s.doubt_item("", "arm", 1, b.Doubt(kind, "seen"), 1, checker)
+
+
+def printed(page):
+    """The command of a page's text as its buttons copy it: the sidebar's has it, the last section's takes the line beside it."""
+    [beside] = re.findall('data-copy="(.*?)"', page)
+    [whole] = re.findall('<div class="ask"><code>(.*?)</code>', page)
+    assert html.unescape(beside) == html.unescape(re.sub("<.*?>", "", whole))
+    return html.unescape(beside)
+
+
+@pytest.mark.parametrize("home, skill", [("home", "home/a skill"), ("elsewhere", "home/a skill"), ("home", "home/prints/my rig")])
+def test_the_command_of_the_check_runs_as_it_is_copied(tmp_path, monkeypatch, home, skill):
+    home, skill, folder = tmp_path / home, tmp_path / skill, tmp_path / "home/prints/my rig"
+    for d in (home, skill, folder / "stl", tmp_path / "home/cad", tmp_path / "other"):
+        d.mkdir(parents=True, exist_ok=True)
+    for name in ("bambu3mf.py", "summary_page.py"):
+        shutil.copyfile(ROOT / "templates" / name, skill / name)
+    (skill / "preflight.py").write_text("import json, os, sys\nprint(json.dumps([os.getcwd(), *sys.argv[1:]]))\n")
+    stls = [folder / "stl/arm.stl", folder / "it's a cover.stl", folder / "-foot.stl", tmp_path / "home/cad/post $1.stl", tmp_path / "other/foot.stl"]
+    out = folder / "my rig.3mf"
+    for path in (out, *stls):
+        path.touch()
+    monkeypatch.setenv("HOME", str(home))
+    page = loaded(skill / "summary_page.py")
+    # a part twice and one beside it: each file once
+    project = b.Project([b.Plate("1", [b.Part(p) for p in (*stls[:3], stls[0])]), b.Plate("2", [b.Part(p) for p in stls[3:]])], [])
+    of = page.lasting(project, None)
+    text = page.unchecked(out, of, 5, 4, 2, "0.4") + page.card(out, of, 0)
+    command = printed(text)
+    # from its folder, and from anywhere
+    for cwd in (folder, tmp_path):
+        done = subprocess.run(["sh", "-c", command], cwd=cwd, capture_output=True, text=True, env={"HOME": str(home), "PATH": os.environ["PATH"]})
+        assert done.returncode == 0, done.stderr
+        where, project_file, option, *given = json.loads(done.stdout)
+        assert [(Path(where) / g).resolve() for g in (project_file, *given)] == [p.resolve() for p in (out, *stls)]
+        assert option == "--assembled" and all((Path(where) / g).is_file() for g in given)
+    assert "stl/arm.stl" in shlex.split(command) and page.NO_STL not in text
+    # beside the plates its start shows, on a line cut short, and no STL file
+    card = page.card(out, of, 0)
+    shown = html.unescape(re.sub("<.*?>", " ", card))
+    assert '<code class="cut">cd ' in card and "my rig.3mf" in shown and "Copy command" in shown
+    assert ".stl" not in shown and "--assembled" not in shown and command.startswith(re.search("cd .*?my rig.3mf'", shown).group())
+    if home.name == "home":
+        assert str(home) not in text and command.startswith("cd ~/") and "~/'cad/post $1.stl'" in command
+
+
+def test_files_that_are_not_there_or_go_away_are_not_named(tmp_path):
+    stl, work = tmp_path / "arm.stl", tmp_path / "work"
+    work.mkdir()
+    (work / "cup.stl").touch()
+    stl.touch()
+    def named(*paths):
+        return s.lasting(b.Project([b.Plate("1", [b.Part(p) for p in paths])], []), work)
+    assert named(stl) == [stl.resolve()]
+    assert named(stl, tmp_path / "gone.stl") == [] == named(stl, work / "cup.stl")
 
 
 def test_the_readme_compares_the_same_features():
@@ -151,8 +217,8 @@ def test_what_is_worth_checking_is_the_slices_and_lies_on_its_part(rig):
     want = [("Plate one", "2 x bracket", "Thin <place>, 0.6 mm near z 5 mm"), ("Plate two", "held", two.parts[0].doubts[0].text),
             ("Plate two", two.parts[1].name, "Narrow section at z 3 mm")]
     assert len(items) == len(want) and '<a class="maybe" href="#doubts">3</a>' in text
-    for item, words in zip(items, want):
-        assert all(word in " ".join(item.split()) for word in words) and s.MEASURED[0] in item
+    for item, words, does in zip(items, want, (s.SHAPES, s.SIDES, s.SHAPES)):
+        assert all(word in " ".join(item.split()) for word in words) and does[0] in item
     marks = decoded(text)[0]["marks"]
     _, there = s.placed(out)
     rows = {re.search(r"</span> (\w+)", row).group(1): (int(re.search(r">(\d+)<", row).group(1)), s.DOT in row)
@@ -233,7 +299,7 @@ def test_what_to_act_on_stands_beside_and_the_rest_under_the_plates(rig, tmp_pat
         assert f'<details class="support"><summary>Support, {held:.1f} g in all</summary>' in aside.split("<h2>Worth")[0]
         free = label == "Not checked"
         for part in (aside, board):
-            assert ("python3 preflight.py" in part) != free and (s.PRO in part) == (s.ASK in part) == free
+            assert ("preflight.py" in part) != free and (s.PRO in part) == (s.ASK in part) == free
         assert '<th scope="col">Pro' not in aside and ('<th scope="col">Pro' in board) == free
         # the figures lead to their sections, the last two to what is worth checking and to the checks not run
         pill = s.PILL if free else ""
@@ -241,7 +307,7 @@ def test_what_to_act_on_stands_beside_and_the_rest_under_the_plates(rig, tmp_pat
         assert f'<dt>Worth checking</dt><dd><a class="maybe" href="#doubts">{len(DOUBTS)}</a></dd></div>\n<div><dt>{label}{pill}</dt><dd><a href="#unchecked">4</a></dd></div></dl>' in above
         # what is worth checking shows in both, and is told by what would measure it
         items = re.findall("<li><svg.*?</li>", aside.split('id="doubts"')[1].split("</section>")[0])
-        assert len(items) == len(DOUBTS) and all(s.MEASURED[not free] in item and s.MEASURED[free] not in item for item in items)
+        assert len(items) == len(DOUBTS) and all(s.SIDES[not free] in item and s.SIDES[free] not in item for item in items)
         rows = re.findall(r'<tbody><tr><th scope="row"><span.*?</tbody>', board)
         assert len(rows) == 5
         for row in rows:
@@ -283,7 +349,7 @@ def test_support_on_a_part_is_said_to_come_from_the_slice(rig):
     plates = copy.deepcopy(slices)
     plates[0].parts[0].doubts.append(b.Doubt("support", "support stands on the part", 0, (1.0, 1.0, 1.0)))
     text = s.summary_html(out, project, plates)
-    assert "is read from the slice" in text and text.count(s.FITS[0]) == 1
+    assert "is read from the slice" in text and text.count(s.STANDS[0]) == 1
     assert "is read from the slice" not in path.read_text(encoding="utf-8")
 
 
@@ -417,6 +483,33 @@ click(parts[1]); told("a selection of text in a row", "1,1|1|");
 click(lists[1].pick); told("a button while text is selected", "2,2|2|");
 wide = false;
 click(parts[0].pick); click(parts[1].pick); told("in one column", "2,2|2|");
+""")
+    done = subprocess.run(["node", tmp_path / "stage.js"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_a_button_copies_its_line_and_the_one_of_a_cut_line_the_whole(tmp_path):
+    (tmp_path / "stage.js").write_text(STAGE + """
+const last = { textContent: "cd x && run --assembled a.stl" }, line = { textContent: "ask" }, all = document.querySelectorAll, one = document.querySelector;
+const button = (label, code, copy) => stub({ textContent: label, dataset: copy ? { copy } : {}, parentNode: { querySelector: () => code } });
+const cut = button("Copy command", { textContent: "cd x && run" }, last.textContent), plain = button("Copy", line);
+document.querySelectorAll = what => what === ".copy" ? [cut, plain] : all(what);
+document.querySelector = what => what === "#unchecked code" ? last : one(what);
+document.execCommand = () => allowed;
+let got = null, refused = false, allowed = true, later = null;
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { async writeText(text) { if (refused) throw 0; got = text; } } } });
+globalThis.getSelection = () => ({ selectAllChildren: of => { got = of.textContent; } });
+globalThis.setTimeout = f => { later = f; };
+""" + s.VIEW + """
+(async () => {
+  for (const [b, label, want] of [[cut, "Copy command", last.textContent], [plain, "Copy", "ask"]])
+    for ([refused, allowed] of [[false, true], [true, true], [true, false]]) {
+      got = null; await b.heard();
+      const said = b.textContent; later();
+      if (got !== want || said !== (allowed ? "Copied" : "Selected") || b.textContent !== label) throw new Error([label, refused, allowed, got, said, b.textContent]);
+    }
+})();
 """)
     done = subprocess.run(["node", tmp_path / "stage.js"], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
@@ -586,7 +679,15 @@ def test_the_package_writes_the_page_unless_told_not_to(studio, tmp_path):
     minutes, grams = re.search(r"plate 1: 0 h (\d\d) min, ([\d.]+) g", on.stdout).groups()
     total = re.search(r"^total: ([\d.]+)", on.stdout, re.M).group(1)
     assert f"<span>{int(minutes)} min</span><span>{grams} g</span><span>cost {total}</span>" in text and "a sheet" in text
-    assert "python3 preflight.py p.3mf" in text and s.PRO not in text
+    assert s.PRO not in text
+    (tmp_path / "pkg/preflight.py").write_text("import sys\nprint(*sys.argv[1:])\n")
+    done = subprocess.run(["sh", "-c", printed(text)], capture_output=True, text=True)
+    assert done.stdout == "p.3mf --assembled plate.stl\n", done.stderr
+    # an ASCII one goes in as a copy that is gone by now
+    ascii_stl(tmp_path / "plate.stl", c.box(*c.PLATE))
+    assert alone(script, "p.json", cwd=tmp_path).returncode == 0
+    text = (tmp_path / "p-summary.html").read_text(encoding="utf-8")
+    assert printed(text).endswith("preflight.py p.3mf") and text.count(s.NO_STL) == 2 and "plate.stl" not in text
 
 
 def test_the_template_writes_the_page_unless_told_not_to(studio, tmp_path):

@@ -180,7 +180,8 @@ plate's time by how long the nozzle works on each part, so the parts add up to t
 
 `write_summary(out, project, slices, prices)` writes `<name>-summary.html` beside the project. Its numbers are those of
 the build's slices, its drawings the parts where the project has them. `prices` is a dictionary of `cost`'s arguments;
-leave it out and the page has no cost. `Part.role` is shown as the reason for a part's settings. `make_3mf.py` writes the
+leave it out and the page has no cost. `work` is a folder that goes away after the build, if the STL files lie in one:
+the page does not name them then. `Part.role` is shown as the reason for a part's settings. `make_3mf.py` writes the
 page by default, `--no-summary` leaves it out. The page is one file with nothing to fetch, so it can be sent along with
 the `.3mf`.
 
@@ -199,13 +200,14 @@ where support stands on a part is read from the slice, not whether that face has
 
 | Seen | When |
 |---|---|
-| Thin place | a wall under two nozzle widths, over a millimetre or so |
-| Narrow gap | a gap under one nozzle width |
+| Thin place | a wall under two nozzle widths, over a millimetre or so; not the edge a chamfer or a countersink runs out to |
+| Narrow gap | a gap under one nozzle width; not the bottom of a V groove |
 | Narrow section | under 1 cm², a third of a section above it with 3 times its side standing on it, or of one below it with 8 times |
 | Support on the part | support stands on one of its faces |
 | Another side down | 1 cm² or more of faces turned down, a tenth of the surface or support of a fifth of the weight, and another side to stand on with half of that or less |
 
-A build does not check whether the parts fit together, and the page says so. That is what the Pro edition adds:
+A build does not check whether the parts fit together, and the page says so. That check needs the parts' STL files in their
+assembled places. That is what the Pro edition adds:
 
 | Feature | Free | Pro |
 |---|---|---|

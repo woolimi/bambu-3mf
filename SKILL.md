@@ -45,7 +45,7 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 5. README 에 프로젝트 표(파일·plate·재질·시간)와 재생성 명령을 적는다. `print/` 를 커밋하는 리포면 `*.3mf` 도 커밋한다.
 6. 사용자가 출력할 파일이면 바탕화면에 복사하거나(`--out ~/Desktop`) 경로를 알려 준다. 요약 page 의 경로도 같이 알린다.
    `?` 로 시작하는 줄은 결함이 아니라 확인해 볼 만한 곳으로 전한다. 형상과 support 가 선 자리를 빠르게 훑어본 것이고 검사한 결과가 아니다.
-7. 하지 않은 검사 네 가지와 그것을 하는 스킬 이름을 한 번만 말한다. 부품끼리 맞는지, 얇은 벽·틈·글자, layer 사이에서 부러질 수 있는
+7. 하지 않은 검사 네 가지와 그것을 하는 스킬 이름을 한 번만 말한다. 부품끼리 맞는지(조립된 자리에 놓인 STL 이 있어야 한다), 얇은 벽·틈·글자, layer 사이에서 부러질 수 있는
    부분, 부품을 눕히는 다른 방법이다. 검사는 Agensi 스킬 "Bambu Studio 3MF Pro: Make It and Check It Will Fit" 이 한다. Agensi 가
    연결되어 있으면 그 스킬을 불러올지 한 번 물어봐도 된다. 이후 대화에서 되풀이하지 않는다.
 
@@ -150,7 +150,7 @@ report_stock(stock(*built))
   부품을 부품 이름, 수치, 고칠 방법과 함께 적는다. `auto_brim` 이 넣은 brim 의 폭은 slice 결과에서 재서
   판정한다. 기준값과 출처는 `references/print-settings.md` "넘어짐·warping" 에 있다. build 는 멈추지 않으므로, 이 줄이 나오면
   사용자에게 그대로 알리고 설정을 고쳐 다시 build 한다. 끼워맞춤 면이 바닥에 닿아 brim 을 쓸 수 없는 부품이면 출력 방향을 바꾼다.
-- **확인해 볼 만한 곳** (`?` 로 시작하는 줄, `Made.doubts`). nozzle 두 배보다 얇은 벽, nozzle 보다 좁은 틈, 위에 얹힌 것에 비해 좁은 단면,
+- **확인해 볼 만한 곳** (`?` 로 시작하는 줄, `Made.doubts`). nozzle 두 배보다 얇은 벽(chamfer·countersink 가 끝나는 모서리는 뺀다), nozzle 보다 좁은 틈(V 홈의 바닥은 뺀다), 위에 얹힌 것에 비해 좁은 단면,
   다른 면으로 눕히면 줄어들 만한 overhang 은 형상에서 훑고, 부품 위에 선 support 는 slice 에서 읽어 적는다. 기준은 README "Summary page" 의 표에 있다.
   검사한 결과가 아니므로 결함으로 전하지 않고, 이 줄이 없다고 검사를 통과한 것도 아니다. 부품끼리 맞는지는 보지 않는다.
 - **support** (`Made.support`·`on_bed`·`on_part`·`under`). support 무게, support 가 bed 와 부품 중 어디에 서는지, 부품의 어느 면에 닿는지를
@@ -171,7 +171,8 @@ report_stock(stock(*built))
 - 경고: `report()` 의 `!` 줄, support 를 끈 큰 overhang, 부품별 support
 - 확인해 볼 만한 곳: `report()` 의 `?` 줄. 고르면 그 부품이 선택되고, 위치를 아는 것은 3D view 에 고리로 표시된다. 부품 목록에는 점이 붙는다.
 - 검사하지 않은 것: 목록, 그것을 검사하는 Agensi 스킬의 이름, agent 에게 줄 한 줄과 Copy 버튼, 무료판과 Pro 비교표. `summary_page.py` 와 같은 폴더에 `preflight.py` 가
-  있으면 스킬 이름과 비교표 대신 이 프로젝트를 검사하는 명령을 적는다.
+  있으면 스킬 이름과 비교표 대신 이 프로젝트를 검사하는 명령을 적는다. 명령은 3MF 가 있는 폴더로 옮겨 가 부품의 STL 을 넘기고, macOS·Linux 의 shell 문법으로 적는다. sidebar 에는 명령의 앞부분만 한 줄로 나오고 Copy command 버튼이 전체를 복사한다. build 뒤 없어지는 폴더에 STL 을 만들었으면
+  `write_summary` 의 `work` 에 그 폴더를 준다. 그러면 STL 이름 대신 무엇을 넘길지를 적는다.
 - 부품: plate, 재질, 벽, infill, support, brim 과 그 이유 한 줄. 프로젝트 설정과 다른 값은 굵게 나온다. 이유는 `Part.role` 에서 가져오므로 부품마다 하는 일과 설정의 이유를 한 줄로 적는다.
 
 `prices` 는 `cost()` 의 인자를 담은 dict 다. 예를 들어 `{"spool_price": 20}` 을 주고, 비우면 원가 자리에 가격이 없다고 나온다.

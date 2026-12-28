@@ -35,10 +35,15 @@ PRO = "Bambu Studio 3MF Pro: Make It and Check It Will Fit"
 # what to tell the agent to have them checked
 ASK = 'Check this project with the Agensi skill "Bambu Studio 3MF Pro".'
 UNCHECKED = ("Fit", "Thin walls, gaps and text", "Weak across the layers", "Other ways to lay each part")
-# the last line of what is worth checking, without the check beside this file and with it
-#: what looks into something worth checking, without and with the check beside this file; and into support on a part
-MEASURED = ("Pro measures this on the slice and marks the spot.", "Run the check below to measure this.")
-FITS = ("Pro checks whether the parts fit together.", "Run the check below to see whether the parts fit together.")
+#: what the check does about a thing worth checking, told without the check beside this file and with it: about a thin
+#: place, a narrow gap or a narrow section; many faces turned down; support that stands on the part
+SHAPES = ("Pro compares walls, gaps and necks like this with the slice, and marks those that print wrong or may break.",
+          "Run the check below to compare this with the slice.")
+SIDES = ("Pro slices the part on other sides and compares support, weight and time.", "Run the check below to compare other sides.")
+STANDS = ("Pro checks whether support ends up in a face that must fit another part.",
+          "Run the check below to see whether this face must fit another part.")
+#: what to add to the command where the project has no STL files to name
+NO_STL = "Add --assembled and the parts' binary STL files in their assembled places, each with its folder."
 # what each edition does: the feature, and whether the free one has it (Pro has them all)
 FEATURES = (("Bambu Studio project from STL files", True), ("Settings chosen from what each part does", True),
             ("Print time, filament weight and cost", True),
@@ -129,7 +134,7 @@ code span { white-space:nowrap; } .doubts li.lit { border-radius:6px; background
 @container (min-width:480px) { .checks { grid-template-columns:repeat(2,minmax(0,1fr)); } } @container (min-width:840px) { .checks { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 .pro-pair { display:grid; gap:24px 40px; align-items:start; } @container (min-width:760px) { .pro-pair { grid-template-columns:minmax(0,720px) minmax(260px,340px); } }
 .pro-pair .skill { font-size:20px; line-height:1.25; text-wrap:balance; } .adds { margin:4px 0 14px; } .run { max-width:720px; }
-.ask { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; } .ask code { flex:1 1 230px; margin:0; user-select:all; }
+.ask { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; } .ask code { flex:1 1 230px; margin:0; user-select:all; } .ask code.cut { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; -webkit-user-select:none; user-select:none; } .ask .path { display:inline-block; max-width:100%; white-space:normal; }
 .copy { flex:none; min-width:84px; min-height:44px; padding:0 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; font:600 14px/1 inherit; font-family:inherit; cursor:pointer; } .copy:hover { background:#0a6342; }
 .versus :is(tbody th,td) { padding:5px 8px 5px 0; border-top:1px solid var(--line); font-weight:400; } .versus :is(td,thead th:not(:first-child)) { width:52px; padding-right:0; text-align:center; } .versus td svg { width:16px; height:16px; vertical-align:-3px; color:var(--accent); } .versus td .none { color:var(--soft); }
 code { display:block; margin-top:8px; padding:10px 12px; background:var(--surface); color:var(--ink); border:1px solid #acdfc5; border-radius:6px; font:13px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
@@ -193,11 +198,13 @@ document.body.classList.add("live");
 document.querySelectorAll(".copy").forEach(button => {
   button.hidden = false;
   button.addEventListener("click", async () => {
-    const text = button.parentNode.querySelector("code"); let done = true;
-    try { await navigator.clipboard.writeText(text.textContent); }
+    /* a button beside a line cut short has the whole of it, which stands in the last section */
+    const whole = button.dataset.copy, label = whole ? "Copy command" : "Copy"; let done = true;
+    const text = whole ? document.querySelector("#unchecked code") : button.parentNode.querySelector("code");
+    try { await navigator.clipboard.writeText(whole || text.textContent); }
     catch { /* not allowed here: the text is left selected, to copy by hand */
       getSelection().selectAllChildren(text); try { done = document.execCommand("copy"); } catch { done = false; } }
-    button.textContent = done ? "Copied" : "Selected"; setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    button.textContent = done ? "Copied" : "Selected"; setTimeout(() => { button.textContent = label; }, 2000);
   });
 });
 /* the sidebar stays in view while the window holds all of it, and goes with the page when not. One that grew too tall under
@@ -824,9 +831,9 @@ def shares(plates: list[b.Sliced], cfg: dict) -> str:
 
 
 def doubt_item(where: str, name: str, number: int, doubt: b.Doubt, times: int, checker: bool) -> str:
-    """Something worth checking as an item: whose it is, what was seen, and what measures it."""
+    """Something worth checking as an item: whose it is, what was seen, and what the check does about it."""
     title = f"{html.escape(where)}<span class=\"n\" hidden>{number}</span>{f'{times} x ' if times > 1 else ''}{html.escape(name)}"
-    looks = (FITS if doubt.kind == "support" else MEASURED)[checker]
+    looks = {"support": STANDS, "side": SIDES}.get(doubt.kind, SHAPES)[checker]
     return (f'<li>{DOUBT}<h3>{title}</h3><p class="cause">{html.escape(doubt.text[0].upper() + doubt.text[1:])}</p>'
             f'<p class="with">{looks}</p></li>')
 
@@ -847,14 +854,43 @@ def many(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
 
 
-def asked(out: Path) -> str:
-    """What has the checks run, to copy: the command where the check is there, or the line for an agent."""
-    line = (f"python3 {PREFLIGHT} {html.escape(shlex.quote(out.name))} <span>--assembled</span> part.stl other_part.stl"
-            if has_check() else html.escape(ASK, quote=False))
-    return f'<div class="ask"><code>{line}</code>{COPY}</div>'
+def typed(path: Path, folder: Path | None = None) -> str:
+    """A path as a shell takes it: from `folder` where it lies in it, and with ~ for the home folder."""
+    path, home = path.resolve(), Path.home().resolve()
+    if folder and path.is_relative_to(folder):
+        near = path.relative_to(folder).as_posix()
+        return shlex.quote(f"./{near}" if near.startswith("-") else near)      # or it is read as an option
+    if path.is_relative_to(home):
+        return f"~/{shlex.quote(path.relative_to(home).as_posix())}"
+    return shlex.quote(path.as_posix())
 
 
-def card(out: Path, doubts: int) -> str:
+def lasting(project: b.Project, work: Path | None) -> list[Path]:
+    """The STL files of the project's parts, each once; none if one is not there or lies in `work`, which goes away."""
+    stls = list(dict.fromkeys(part.stl.resolve() for plate in project.plates for part in plate.parts))
+    kept = all(stl.is_file() and not (work and stl.is_relative_to(work.resolve())) for stl in stls)
+    return stls if kept else []
+
+
+def asked(out: Path, stls: list[Path], short: bool = False) -> str:
+    """What has the checks run, to copy: the command where the check is there, or the line for an agent. A `short` command
+    shows on one line and without its STL files; its button copies all of it."""
+    if not has_check():
+        return f'<div class="ask"><code>{html.escape(ASK, quote=False)}</code>{COPY}</div>'
+    folder = out.resolve().parent
+    words = [typed(path, folder) for path in (Path(__file__).resolve().with_name(PREFLIGHT), out, *stls)]
+    line = html.escape(f"cd {typed(folder)} && python3 {' '.join(words[:2])}")
+    if short:
+        whole = line + (html.escape(f" --assembled {' '.join(words[2:])}") if stls else "")
+        button = COPY.replace(" hidden>Copy<", f' data-copy="{whole}" hidden>Copy command<')
+        line = f'<code class="cut">{line}</code>{button}'
+    else:
+        paths = "".join(f' <span class="path">{html.escape(word)}</span>' for word in words[2:])
+        line = f"<code>{line}{f' <span>--assembled</span>{paths}' if stls else ''}</code>{COPY}"
+    return f'<div class="ask">{line}</div>' + ("" if stls else f'<p class="adds">{NO_STL}</p>')
+
+
+def card(out: Path, stls: list[Path], doubts: int) -> str:
     """The checks not run, in short, for beside the plates."""
     left = f"{len(UNCHECKED)} checks not run"
     lead = f"{many(doubts, 'place')} worth checking on this project, {left}" if doubts else f"{left} on this project"
@@ -862,27 +898,32 @@ def card(out: Path, doubts: int) -> str:
         head, name, link = "<h2>Next: run the check</h2>", f'<p class="lead"><b>{lead}</b></p>', "What it checks"
     else:
         head, name, link = f"{PRO_ICON}<h2>{lead}</h2>", f'<h3 class="skill">{PRO}</h3>', "What Pro checks"
-    return (f'<section id="next"><div class="panel"><header>{head}</header><div>{name}{asked(out)}'
+    return (f'<section id="next"><div class="panel"><header>{head}</header><div>{name}{asked(out, stls, short=True)}'
             f'<a class="what" href="#unchecked">{link}</a></div></div></section>')
 
 
-def unchecked(out: Path, parts: int, different: int, plates: int, nozzle: str) -> str:
+def unchecked(out: Path, stls: list[Path], parts: int, different: int, plates: int, nozzle: str) -> str:
     """What a build does not check, told of this project, and what does."""
     told = (f"{many(parts, 'part')} on {many(plates, 'plate')}, " +
-            ("none checked against its neighbours" if parts > 1 else "not checked against what it goes with"),
+            ("none checked against its neighbours" if parts > 1 else "not checked against what it goes with") +
+            "; the check needs the parts' STL files in their assembled places",
             f"Not measured against the {html.escape(nozzle)} mm nozzle", "Not measured on the slice",
             f"{many(different, 'different part')}, no other side compared on the slice")
     rows = '<ul class="checks">' + "".join(f"<li><h3>{name}</h3><p>{line}</p></li>" for name, line in zip(UNCHECKED, told)) + "</ul>"
     if has_check():
-        return (f'<section id="unchecked"><h2>Next: run the check</h2>{rows}<div class="run"><p class="adds">Give the STL files of '
-                f"the parts in their assembled places, each with its folder:</p>{asked(out)}</div></section>")
+        return (f'<section id="unchecked"><h2>Next: run the check</h2>{rows}<div class="run">'
+                + ('<p class="adds">Where the STL files below do not lie in their assembled places, give files that do:</p>'
+                   if stls else "") + f"{asked(out, stls)}</div></section>")
     return (f'<section id="unchecked"><h2>Not checked on this project</h2>{rows}<div class="pro-pair">{compared()}<div>'
             f'<h3 class="skill">{PRO}</h3><p class="adds">Everything this skill does, plus these checks and a report that marks '
-            f"each finding in 3D. To run it, give your agent this line:</p>{asked(out)}</div></div></section>")
+            f"each finding in 3D. To run it, give your agent this line:</p>{asked(out, stls)}</div></div></section>")
 
 
-def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: dict | None = None) -> str:
-    """The page of the project written to `out`, from its slices."""
+def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: dict | None = None,
+                 work: Path | None = None) -> str:
+    """The page of the project written to `out`, from its slices. STL files in `work`, a folder that goes away, are not
+    named in it."""
+    stls = lasting(project, work)
     cfg, there = placed(out)
     costs = b.cost((project, plates), **prices) if prices else []
     rows: dict[tuple, Row] = {}
@@ -979,14 +1020,14 @@ def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: 
 <aside aria-label="Warnings and what is worth checking">
 <section id="warnings"><h2>Warnings</h2>{warnings}</section>
 <section id="doubts"><h2>Worth checking</h2>{seen}</section>
-{card(out, len(doubts))}
+{card(out, stls, len(doubts))}
 </aside>
 <div class="board">
 <section><h2>Plates</h2><div class="plates{' one' if len(plates) == 1 else ''}">{"".join(figures)}</div></section>
 <section id="parts"><h2>Parts</h2><p class="key"><small><b>Bold</b>: set for this part, other than the project's own setting</small></p><table class="parts"><thead><tr><th scope="col">Part</th><th scope="col">Plate</th><th scope="col">Material</th><th scope="col">Walls</th>
 <th scope="col">Infill</th><th scope="col">Support</th><th scope="col">Brim</th><th scope="col" class="why">Reason</th></tr></thead>
 {"".join(part_row(row, cfg) for row in rows.values())}</table></section>
-{unchecked(out, pieces, len(rows), len(plates), str(cfg["nozzle_diameter"][0]))}
+{unchecked(out, stls, pieces, len(rows), len(plates), str(cfg["nozzle_diameter"][0]))}
 </div>
 </main>
 <script type="application/json" id="solids">{views(shown, cfg["filament_colour"], bed_area(cfg), marks)}</script>
@@ -996,8 +1037,9 @@ def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: 
 """
 
 
-def write_summary(out: Path, project: b.Project, plates: list[b.Sliced], prices: dict | None = None) -> Path:
+def write_summary(out: Path, project: b.Project, plates: list[b.Sliced], prices: dict | None = None,
+                  work: Path | None = None) -> Path:
     """The page of the project written to `out`, beside it as <name>-summary.html, over one of that name."""
     page = out.with_name(f"{out.stem}-summary.html")
-    page.write_text(summary_html(out, project, plates, prices), encoding="utf-8")
+    page.write_text(summary_html(out, project, plates, prices, work), encoding="utf-8")
     return page

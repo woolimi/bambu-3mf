@@ -327,7 +327,7 @@ def main() -> None:
         if prices:
             b.report_cost(b.cost((project, plates), **prices))
         if not a.no_summary:
-            print(f"summary page: {s.write_summary(out, project, plates, prices)}")
+            print(f"summary page: {s.write_summary(out, project, plates, prices, Path(tmp))}")
 
 
 if __name__ == "__main__":
