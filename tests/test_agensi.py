@@ -221,6 +221,29 @@ def test_a_value_the_studio_would_replace_is_refused(make, studio, parts, own, w
     assert words in str(stop.value)
 
 
+def test_the_solid_infill_patterns_are_in_the_skill(make):
+    [line] = [n for n in (ROOT / "agensi" / "SKILL.md").read_text().splitlines() if "At 100% density" in n]
+    assert set(re.findall(r"`([^`]+)`", line.split("At 100% density")[1])) == set(make.SOLID_PATTERNS)
+
+
+def test_solid_infill_is_refused_with_a_pattern_that_does_it(make, studio, parts):
+    def values(part, work, **own):
+        text = json.dumps({"parts": [{"stl": "plate.stl", "settings": part}], **own})
+        make.check_values(make.project_of(text, parts, studio, parts / "work"), studio, parts / work)
+
+    with pytest.raises(SystemExit) as stop:
+        values({"sparse_infill_density": "100%"}, "grid")
+    assert "plate settings: sparse_infill_density 100%" in str(stop.value)
+    assert "sparse_infill_pattern to 'zig-zag'" in str(stop.value)
+    for k, pattern in enumerate(make.SOLID_PATTERNS):
+        values({"sparse_infill_density": "100%", "sparse_infill_pattern": pattern}, f"part{k}")
+    with pytest.raises(SystemExit) as stop:
+        values({}, "spelt", process={"sparse_infill_density": "100.0%"})
+    assert "process: sparse_infill_density 100%" in str(stop.value)
+    # the pattern may be the project's
+    values({"sparse_infill_density": "100%"}, "process", process={"sparse_infill_pattern": "zig-zag"})
+
+
 @pytest.mark.parametrize("own, words", [
     ({"bed": "Cool Plate"}, 'To fix it: change "bed"'),
     ({"bed": "Foo"}, 'To fix it: change "bed"'),

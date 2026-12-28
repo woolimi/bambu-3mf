@@ -248,7 +248,7 @@ report_cost(cost(*built, spool_price={"Bambu PETG Basic": 25, "Bambu PLA Basic":
 | 모터·조명 옆, 차 안처럼 50 °C 가까이 | PETG 이상(PLA profile 의 연화 온도 45 °C, PETG 55 °C) | 오래 데워진 PLA 는 하중 아래에서 처진다 |
 | 손에 쥐고 다루거나 떨어질 수 있는 부품 | 벽 4(1.6 mm), infill 25%. 자주 떨어지면 PLA Tough+ 나 PETG | 충격은 벽과 인성이 받는다 |
 | 덮개·외관·하중 없는 받침 | 벽 2–3(0.8–1.2 mm), infill 15%, seam back 또는 aligned | system 기본(벽 2·15%)으로 충분 |
-| 나사산·스냅·노브 | `layer_height` 0.08, `sparse_infill_density` 100% (개체별) 또는 0.08mm High Quality 프로젝트 | 출력한 노브·너트·체결 부품이 그대로 맞았다 |
+| 나사산·스냅·노브 | `layer_height` 0.08, `sparse_infill_density` 100% (개체별, 프로젝트 전체에 주면 `sparse_infill_pattern` zig-zag 와 함께) 또는 0.08mm High Quality 프로젝트 | 출력한 노브·너트·체결 부품이 그대로 맞았다 |
 | 스프링처럼 휘었다 돌아와야 하는 부품 | PETG | PLA 는 오래 휜 채로 두면 변형이 남는다 |
 | 옆면을 누르거나 옆 포켓에 끼우는 부품 | lightning 금지. cubic·gyroid | lightning 은 윗면만 받쳐서 마커 큐브가 타일을 누를 때 부러졌다 |
 | 키 크고 바닥이 좁은 부품 | `brim_type` outer_only, `brim_width` 3–10, `brim_object_gap` 0 | 높이 99 mm·바닥 1.1 cm² 인 그리퍼 jaw 는 brim 없이 넘어졌다 |

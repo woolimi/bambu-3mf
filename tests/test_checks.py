@@ -219,15 +219,18 @@ def test_spool_prices_are_one_or_by_material():
 
 
 def project_file(path, objects, items, gcode="", instances=None, components=True):
-    """A .3mf of boxes: `objects` is each object's parts as (kind, box, keys), `items` its places on the plate."""
+    """A .3mf of boxes: `objects` is each object's parts as (kind, box or triangles, keys), `items` its places on the
+    plate."""
     meshes, settings, holders = "", "", ""
     for number, parts in objects.items():
         held = ""
         for k, (kind, box, keys) in enumerate(parts, start=1):
-            at = c.box(*box).reshape(-1, 3)
+            tris = box if isinstance(box, np.ndarray) else c.box(*box)
+            # indexed as the studio writes it: a corner triangles share is one vertex
+            at, corners = np.unique(tris.reshape(-1, 3), axis=0, return_inverse=True)
             mesh = "<mesh><vertices>" + "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in at) + \
-                "</vertices><triangles>" + "".join(f'<triangle v1="{i}" v2="{i + 1}" v3="{i + 2}"/>'
-                                                   for i in range(0, len(at), 3)) + "</triangles></mesh>"
+                "</vertices><triangles>" + "".join(f'<triangle v1="{i}" v2="{j}" v3="{k}"/>'
+                                                   for i, j, k in corners.reshape(-1, 3)) + "</triangles></mesh>"
             part = f"{number}{k}"
             if components:
                 meshes += f'<object id="{part}" type="model">{mesh}</object>'
@@ -270,6 +273,20 @@ def test_modifiers_filaments_and_offsets_are_read_from_the_file(tmp_path):
     assert [(p.name, p.filament) for p in parts] == [("own", 1), ("o1", 2)]
     assert parts[0].offset.tolist() == [5, 0, 0] and parts[1].offset.tolist() == [0, 0, 0]
     assert parts[0].tris.min((0, 1)).tolist() == [100, 100, 0]
+
+
+def test_a_corner_two_triangles_share_stays_one_where_the_part_stands(tmp_path):
+    turn = np.radians(np.arange(0, 360, 5))
+    disc = post(21.3 * np.stack([np.cos(turn), np.sin(turn)], 1), 4)
+    cos, sin = np.cos(2.5), np.sin(2.5)
+    placed = f"{cos} {sin} 0 {-sin} {cos} 0 0 0 1 101.3 97.7 0"
+    z = project_file(tmp_path / "p.3mf", {"1": [("normal_part", disc, {})]}, [("1", placed, "1")])
+    [part] = b.solids(z)["1", 0][1]
+    [loop] = b.outline(part.tris, 0.1)
+    assert b.loop_area(loop) == pytest.approx(36 * 21.3 ** 2 * np.sin(np.radians(5)))      # the 72 sides' area
+    assert len(np.unique(part.tris.reshape(-1, 3), axis=0)) == len(np.unique(disc.reshape(-1, 3), axis=0))
+    [seen] = b.plates_made(z, CFG, {})["1"]
+    assert seen.risks == []
 
 
 def test_a_mirrored_part_keeps_its_outside_out(tmp_path, capsys):

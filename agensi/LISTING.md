@@ -22,11 +22,11 @@ Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, wi
 
 ## Version
 
-1.3.0
+1.3.1
 
 ## Changelog
 
-The summary page now has the look of the skill icon, and each plate has a 3D view you can turn and zoom.
+Fixes a false "first layer too small to hold" warning on parts that stand well, and says what to change when 100% infill is asked with a pattern that cannot print it.
 
 ## Tags
 

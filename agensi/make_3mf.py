@@ -57,6 +57,10 @@ def refuse(text: str) -> None:
     raise SystemExit(text)
 
 
+#: the sparse_infill_pattern values the studio takes at 100% sparse_infill_density
+SOLID_PATTERNS = ("zig-zag", "concentric", "alignedrectilinear", "hilbertcurve", "archimedeanchords", "octagramspiral")
+
+
 def near(word: str, words) -> str:
     found = difflib.get_close_matches(str(word), sorted(words), 1, 0.75)
     return f", did you mean {found[0]!r}?" if found else "."
@@ -242,7 +246,9 @@ def check_values(project: b.Project, studio: b.Studio, work: Path) -> None:
     asked = [("process", project.process)] + [(f"{p.name or p.stl.stem} settings", p.params)
                                               for plate in project.plates for p in plate.parts]
     for where, own in {json.dumps(own): (where, own) for where, own in asked if own}.values():
-        full = {**base, **{k: [v] * len(base[k]) if isinstance(base.get(k), list) else v for k, v in own.items()}}
+        # a part's settings stand over the project's process
+        full = {**base, **{k: [v] * len(base[k]) if isinstance(base.get(k), list) else v
+                           for k, v in {**project.process, **own}.items()}}
         (work / "process.json").write_text(json.dumps(full))
         read = work / "read.json"
         read.unlink(missing_ok=True)
@@ -252,6 +258,12 @@ def check_values(project: b.Project, studio: b.Studio, work: Path) -> None:
         if bad:
             refuse(f"{where}: {bad.group(1)} does not take {own.get(bad.group(1))!r}, correct the value")
         if not read.is_file():
+            density, pattern = (v[0] if isinstance(v, list) else v
+                                for v in (full.get("sparse_infill_density"), full.get("sparse_infill_pattern")))
+            if same("100%", str(density)) and pattern not in SOLID_PATTERNS:
+                refuse(f"{where}: sparse_infill_density 100% does not go with sparse_infill_pattern {pattern!r}. Set "
+                       f"sparse_infill_pattern to {SOLID_PATTERNS[0]!r} beside it (also taken: "
+                       f"{', '.join(SOLID_PATTERNS[1:])}), or lower the density")
             refuse(f"Bambu Studio did not read the settings ({done.returncode}):\n{done.stdout[-1500:]}")
         got = json.loads(read.read_text(encoding="utf-8"))
         for key, value in own.items():

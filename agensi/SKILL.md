@@ -1,7 +1,7 @@
 ---
 name: bambu-3mf
 description: Make a Bambu Studio project (.3mf) from STL files, or review one. Use when someone wants to turn STL parts into a 3MF for a Bambu Lab printer, slice an STL, get the print time, filament weight or cost, pick material, walls, infill, supports, brim or orientation for a 3D printed part, put several parts or colours on a plate, or check the print settings of an existing 3MF. Works with every Bambu Lab printer (P2S, P1S, P1P, X1C, X1E, A1, A1 mini, A2L, H2S, H2D, H2C, H3C, P3C, X2D). Needs Bambu Studio on the same computer.
-version: 1.3.0
+version: 1.3.1
 ---
 
 # Bambu Studio 3MF from STL
@@ -103,7 +103,7 @@ The cost is there when prices are given: the options under "Cost" go to `make_3m
 Settings take the names Bambu Studio uses in its files (`wall_loops`, `enable_support`). A misspelt name or a value the studio
 does not know stops the build. Values that are easy to get wrong:
 
-- `sparse_infill_pattern`: `grid`, `gyroid`, `cubic`, `adaptivecubic`, `supportcubic`, `lightning`, `honeycomb`, `zig-zag`, `concentric`
+- `sparse_infill_pattern`: `grid`, `gyroid`, `cubic`, `adaptivecubic`, `supportcubic`, `lightning`, `honeycomb`, `zig-zag`, `concentric`. At 100% density: `zig-zag`, `concentric`, `alignedrectilinear`, `hilbertcurve`, `archimedeanchords` or `octagramspiral`
 - `brim_type`: `auto_brim`, `outer_only`, `outer_and_inner`, `brim_ears`, `no_brim`
 - `support_type`: `tree(auto)`, `normal(auto)`; `support_style`: `default`, `tree_hybrid`, `tree_organic`, `snug`
 - `seam_position`: `aligned`, `back`, `nearest`, `random`; `wall_generator`: `classic`, `arachne`
@@ -148,7 +148,7 @@ with the thickness in brackets.
 | works near 50 °C: beside motors, in a car | PETG or better | PLA softens from about 45 °C and sags under load |
 | is held in the hand or may fall | `wall_loops` 4, infill 25%; PLA Tough+ or PETG if it falls often | walls and toughness take the impact |
 | is a cover or carries nothing | `wall_loops` 2 to 3, infill 15%, seam back or aligned | |
-| is a thread, a snap or a knob | `layer_height` 0.08, infill 100% | |
+| is a thread, a snap or a knob | `layer_height` 0.08, infill 100% with `sparse_infill_pattern` `zig-zag` | |
 | bends and has to spring back | PETG | PLA stays bent |
 | is pressed from the side | cubic or gyroid, never lightning | lightning holds up only the top |
 | is tall on a small base | `brim_type` outer_only, `brim_width` 5 to 10, `brim_object_gap` 0 | a 99 mm part on 1.1 cm² fell over without a brim |

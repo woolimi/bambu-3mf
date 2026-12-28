@@ -779,19 +779,20 @@ def solids(z: zipfile.ZipFile) -> dict[tuple[str, int], tuple[dict[str, str], li
         for part, kind, rest in re.findall(r'<part id="(\d+)" subtype="(\w+)"[^>]*>(.*?)</part>', body, re.S):
             parts[number, part] = kind, metadata(rest)
     files: dict[str, ET.Element] = {"3D/3dmodel.model": model}
-    meshes: dict[tuple[str, str], np.ndarray] = {}
+    meshes: dict[tuple[str, str], tuple[np.ndarray, np.ndarray]] = {}
 
-    def mesh(path: str, number: str) -> np.ndarray:
+    def mesh(path: str, number: str) -> tuple[np.ndarray, np.ndarray]:
+        """The points, and the three of each triangle."""
         if (path, number) not in meshes:
             root = files.get(path)
             if root is None:
                 root = files[path] = ET.fromstring(z.read(path))
             found = next((o.find(f"{core}mesh") for o in root.iter(f"{core}object") if o.get("id") == number), None)
             if found is None:
-                return np.empty((0, 3, 3))
+                return np.empty((0, 3)), np.empty((0, 3), int)
             v = np.array([[float(e.get(k)) for k in "xyz"] for e in found.find(f"{core}vertices")])
             t = np.array([[int(e.get(k)) for k in ("v1", "v2", "v3")] for e in found.find(f"{core}triangles")], int)
-            meshes[path, number] = v[t]
+            meshes[path, number] = v, t
         return meshes[path, number]
 
     components = {o.get("id"): o.findall(f"{core}components/{core}component") for o in model.iter(f"{core}object")}
@@ -805,16 +806,17 @@ def solids(z: zipfile.ZipFile) -> dict[tuple[str, int], tuple[dict[str, str], li
         # an object can hold its mesh itself
         for c in components.get(number) or [ET.Element("component", objectid=number)]:
             kind, meta = parts.get((number, c.get("objectid")), ("normal_part", {}))
-            tris = mesh((c.get(f"{prod}path") or "3D/3dmodel.model").lstrip("/"), c.get("objectid"))
-            if kind != "normal_part" or not len(tris):
+            points, corners = mesh((c.get(f"{prod}path") or "3D/3dmodel.model").lstrip("/"), c.get("objectid"))
+            if kind != "normal_part" or not len(corners):
                 continue
             inner, shift = matrix(c.get("transform"))
             whole, at = inner @ turn, shift @ turn + move
             if np.linalg.det(whole) < 0:      # mirrored: the corners go round the other way
-                tris = tris[:, ::-1]
+                corners = corners[:, ::-1]
+            # the points move, not the triangles: a point two of them share must stay one, to the last bit, for `outline`
             there.append(Solid(meta.get("name") or own.get("name", "?"),
-                               int(meta.get("extruder") or 0) or int(own.get("extruder") or 0) or 1, tris @ whole + at, at,
-                               np.linalg.inv(whole), np.array([float(meta.get(f"source_offset_{k}") or 0) for k in "xyz"]),
+                               int(meta.get("extruder") or 0) or int(own.get("extruder") or 0) or 1,
+                               (points @ whole + at)[corners], at, np.linalg.inv(whole), np.array([float(meta.get(f"source_offset_{k}") or 0) for k in "xyz"]),
                                meta.get("source_file", "")))
         out[number, copies[number]] = own, there
         copies[number] += 1

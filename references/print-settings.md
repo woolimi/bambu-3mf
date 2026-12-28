@@ -107,7 +107,7 @@ brim 폭 5 mm, seam aligned, wall generator classic, `slice_closing_radius` 0.04
 | 강도 | 벽부터 늘린다(3–4, 0.4 nozzle 에서 1.2–1.6 mm). 벽이 하중 대부분을 받아서 infill 보다 효과가 크다. infill 은 gyroid·cubic 처럼 방향을 덜 타는 패턴으로 20–40%. 하중이 층을 벌리지 않게(층과 나란히) 눕힌다. FDM 은 층 사이(Z)가 층 안(XY)보다 몇 배 약하다. Wiki 는 벽 6(2.5 mm) 이하·infill 50% 이하를 권한다(넘으면 warping) |
 | 표면 | `0.16mm`·`0.12mm High Quality` preset. 넓은 윗면은 `ironing_type` top. 둥근 윗면은 `top_one_wall_type` "not apply" |
 | 속도·재료 절약 | layer 0.24–0.28(0.4 nozzle 에서 0.3 이상은 volumetric 한계). infill 5–10% supportcubic, top 3·bottom 2. lightning 은 윗면만 받쳐서 옆에서 힘을 받는 부품에는 쓰지 않는다 |
-| 미세 형상 | 0.08 mm layer, 나사산·스냅은 100% infill. 0.08 은 압출 오차에 민감해서 필요한 부품만 |
+| 미세 형상 | 0.08 mm layer, 나사산·스냅은 100% infill(`sparse_infill_pattern` zig-zag). 0.08 은 압출 오차에 민감해서 필요한 부품만 |
 | line width 보다 얇은 벽 | `wall_generator` arachne |
 | 0.1 mm 미만의 의도한 틈 | `slice_closing_radius` 를 줄인다(기본 0.049 면 0.098 mm 보다 좁은 틈이 메워진다) |
 
