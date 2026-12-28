@@ -22,11 +22,11 @@ Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, wi
 
 ## Version
 
-1.2.0
+1.3.0
 
 ## Changelog
 
-Every 3MF now comes with a summary page: one HTML file that opens offline, with a drawing and a 3D view of each plate, its time, weight and cost, each part's settings and the reason for them, the warnings, and what was not checked. `--no-summary` leaves it out. `make_3mf.py` takes your prices too.
+The summary page now has the look of the skill icon, and each plate has a 3D view you can turn and zoom.
 
 ## Tags
 

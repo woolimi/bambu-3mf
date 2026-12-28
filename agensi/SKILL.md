@@ -1,7 +1,7 @@
 ---
 name: bambu-3mf
 description: Make a Bambu Studio project (.3mf) from STL files, or review one. Use when someone wants to turn STL parts into a 3MF for a Bambu Lab printer, slice an STL, get the print time, filament weight or cost, pick material, walls, infill, supports, brim or orientation for a 3D printed part, put several parts or colours on a plate, or check the print settings of an existing 3MF. Works with every Bambu Lab printer (P2S, P1S, P1P, X1C, X1E, A1, A1 mini, A2L, H2S, H2D, H2C, H3C, P3C, X2D). Needs Bambu Studio on the same computer.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Bambu Studio 3MF from STL
