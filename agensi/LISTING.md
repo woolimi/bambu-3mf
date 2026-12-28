@@ -15,7 +15,7 @@ Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, wi
 - Makes a 3MF from your STL files that opens in Bambu Studio ready to print
 - Tells you the print time and filament weight, and the cost from your own prices
 - Warns of parts likely to warp, come loose or fall over, and says what to change
-- Writes a summary page you can open offline: each plate from above, time, weight, cost, and every part's settings with the reason
+- Writes a summary page you can open offline: each plate from above and in 3D, time, weight, cost, and every part's settings with the reason
 - Shows how much support each part takes and which faces it touches
 - Picks material, walls, infill, supports and brim from what each part has to do
 - Reviews a 3MF before you print it and points out settings that look wrong
@@ -26,7 +26,7 @@ Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, wi
 
 ## Changelog
 
-Every 3MF now comes with a summary page: one HTML file that opens offline, with a drawing of each plate, its time, weight and cost, each part's settings and the reason for them, the warnings, and what was not checked. `--no-summary` leaves it out. `make_3mf.py` takes your prices too.
+Every 3MF now comes with a summary page: one HTML file that opens offline, with a drawing and a 3D view of each plate, its time, weight and cost, each part's settings and the reason for them, the warnings, and what was not checked. `--no-summary` leaves it out. `make_3mf.py` takes your prices too.
 
 ## Tags
 

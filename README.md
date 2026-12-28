@@ -40,9 +40,9 @@ left in English. The Python module and its docstrings are in English.
   what to change: tall on a small base, long in a material that shrinks (ABS, ASA, PC, PA, PETG), or a first layer too
   small to hold. It weighs each part's support and says where it stands and which faces it touches, in the part's own
   coordinates. Given prices, it says what each plate and part costs. See [Before you print](#before-you-print).
-- **A summary page.** Beside each project goes one HTML file that opens offline: every plate drawn from above with its
-  time, weight and cost, every part's settings with the reason, the warnings, and what was not checked. See
-  [Summary page](#summary-page).
+- **A summary page.** Beside each project goes one HTML file that opens offline: every plate drawn from above and in a
+  3D view to turn and zoom, its time, weight and cost, every part's settings with the reason, the warnings, and what was
+  not checked. See [Summary page](#summary-page).
 - **Settings from what each part does.** Before any setting, each part gets a card: what it carries, how it is
   loaded, what mates with it (self-tapping screws, press-fit pockets, snaps, faces on the bed), and where it works
   (heat, outdoors, in the hand). Material, walls, infill, support, brim and orientation follow from the card.
@@ -182,6 +182,10 @@ leave it out and the page has no cost. `Part.role` is shown as the reason for a 
 page by default, `--no-summary` leaves it out. The page is one file with nothing to fetch, so it can be sent along with
 the `.3mf`.
 
+Each plate turns in 3D: drag it or press "3D", scroll or pinch to zoom, point at a part or tap it for its number and
+name. The meshes in the page are simplified copies, up to 20,000 triangles a plate and 60,000 a page, which keeps the page
+under about 1 MB; the `.3mf` is not touched. Without WebGL 2, and on paper, the page shows the drawing from above.
+
 A build does not check whether the parts fit together, and the page says so. That is what the Pro edition adds:
 
 | Feature | Free | Pro |
@@ -192,12 +196,12 @@ A build does not check whether the parts fit together, and the page says so. Tha
 | Warnings of parts that may lift, warp or fall over | Yes | Yes |
 | Support of each part: weight and the faces it touches | Yes | Yes |
 | Review of an existing 3MF | Yes | Yes |
-| Summary page | Yes | Yes |
+| Summary page with a 3D view of each plate | Yes | Yes |
 | Check that the parts fit together | No | Yes |
 | Check of thin walls, small gaps and small text | No | Yes |
 | Check for pieces that may snap between layers | No | Yes |
 | Other ways to lay each part, compared | No | Yes |
-| Report with a 3D view | No | Yes |
+| Findings marked in a 3D view | No | Yes |
 
 Free is this repo, and "Make a Bambu Studio 3MF from STL Files" on Agensi. Pro is "Bambu Studio 3MF Pro: Make It and Check
 It Will Fit" on Agensi.

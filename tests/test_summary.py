@@ -1,8 +1,11 @@
-"""The summary page: its drawings, what it says of the check beside it, and its numbers against real slices."""
+"""The summary page: its drawings and 3D views, what it says of the check beside it, and its numbers against real slices."""
+import base64
+import json
 import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -151,7 +154,108 @@ def test_the_warnings_are_the_builds(rig):
 
 def test_the_page_fetches_nothing(rig):
     text = rig[4].read_text(encoding="utf-8")
-    assert not re.search(r"https?:|//\w|\bsrc=|\bhref=|url\(|@import|<script|<link", text)
+    # its scripts are its own, and ask for nothing
+    assert not re.search(r"https?:|//\w|\bsrc=|\bhref=|url\(|@import|<link", text)
+    assert not re.search(r"\bfetch\b|XMLHttpRequest|WebSocket|EventSource|sendBeacon|\bimport\b|\bWorker\b", s.VIEW)
+    assert re.findall(r"<script[^>]*>", text) == ['<script type="application/json" id="solids">', "<script>"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_the_views_script_is_whole(tmp_path):
+    (tmp_path / "view.js").write_text(s.VIEW)
+    done = subprocess.run(["node", "--check", tmp_path / "view.js"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+def decoded(text):
+    """The 3D views' data of a page, and each shape's corners in millimetres and faces."""
+    data = json.loads(re.search(r'<script type="application/json" id="solids">(.*?)</script>', text, re.S).group(1))
+    shapes = []
+    for shape in data["shapes"]:
+        points, faces = (np.frombuffer(base64.urlsafe_b64decode(shape[k]), "<u2").reshape(-1, 3) for k in "vt")
+        assert faces.max() == len(points) - 1
+        shapes.append((points / 65535 * shape["size"], faces))
+    return data, shapes
+
+
+def test_the_3d_data_is_the_plates_parts_where_they_stand(rig):
+    text = rig[4].read_text(encoding="utf-8")
+    data, shapes = decoded(text)
+    cfg, plates = s.placed(rig[0])
+    assert data["bed"] == list(np.ptp(s.bed_area(cfg), axis=0))
+    assert len(data["plates"]) == len(plates) == text.count('<div class="view"><svg viewBox') == 2
+    for plate, objects in zip(data["plates"], plates):
+        solids = [solid for _, parts in objects for solid in parts]
+        assert len(plate) == len(solids)
+        for (i, x, y, z, _, colour), solid in zip(plate, solids):
+            points = shapes[i][0] + [x, y, z]
+            assert points.min(0) == pytest.approx(solid.tris.min((0, 1)), abs=0.02)
+            assert points.max(0) == pytest.approx(solid.tris.max((0, 1)), abs=0.02)
+            assert colour == cfg["filament_colour"][solid.filament - 1]
+    # each figure lists the numbers its solids go by, and a copy shares its mesh
+    listed = [set(re.findall(r"<li><b>(\d+)</b>", f)) for f in re.findall(r"<figure>.*?</figure>", text, re.S)]
+    assert listed == [{str(row[4]) for row in plate} for plate in data["plates"]]
+    assert data["plates"][0][0][0] == data["plates"][0][1][0]
+
+
+def ball(n, r=20.0):
+    """A closed ball of about 2 n² triangles."""
+    up, round_ = np.linspace(0, np.pi, n + 1), np.linspace(0, 2 * np.pi, n + 1)
+    at = r * np.array([[(np.sin(u) * np.cos(v), np.sin(u) * np.sin(v), np.cos(u)) for v in round_] for u in up])
+    a, b_, c_, d = at[:-1, :-1], at[1:, :-1], at[1:, 1:], at[:-1, 1:]
+    tris = np.concatenate([np.stack([a, b_, c_], 2).reshape(-1, 3, 3), np.stack([a, c_, d], 2).reshape(-1, 3, 3)]).round(4)
+    return tris - tris.min((0, 1))
+
+
+def volume(points, faces):
+    a, b_, c_ = (points[faces[:, k]] for k in range(3))
+    return (a * np.cross(b_, c_)).sum() / 6
+
+
+def test_a_lighter_mesh_keeps_its_shape_and_bounds():
+    shape = s.shaped(ball(60))
+    points = shape.points / 65535 * shape.size
+    faces = s.lighter(points, shape.faces, 1000)
+    assert 900 < len(faces) <= 1000
+    assert volume(points, faces) == pytest.approx(volume(points, shape.faces), rel=0.02)
+    used = points[np.unique(faces)]
+    assert np.array_equal(used.min(0), points.min(0)) and np.array_equal(used.max(0), points.max(0))
+    # flat faces cost nothing: a box cut into many comes back to its twelve
+    n = 12
+    grid = np.array([(x, y) for x in range(n) for y in range(n)], float)
+    tiles = np.concatenate([np.stack([grid, grid + [1, 0], grid + [1, 1]], 1), np.stack([grid, grid + [1, 1], grid + [0, 1]], 1)])
+    top = np.concatenate([tiles, np.full((*tiles.shape[:2], 1), float(n))], 2)
+    sides = [np.roll(top, k, 2) for k in range(3)]
+    cut = s.shaped(np.concatenate([*sides, *(n - side for side in sides)]))
+    points = cut.points / 65535 * cut.size
+    assert volume(points, s.lighter(points, cut.faces, 40)) == pytest.approx(volume(points, cut.faces), rel=1e-3)
+
+
+def test_many_loose_pieces_still_come_under_the_cap():
+    boxes = s.shaped(np.concatenate([c.box((x, y, 0), (x + 1, y + 1, 1)) for x in range(0, 40, 2) for y in range(0, 40, 2)]))
+    assert len(boxes.faces) == 4800
+    assert 0 < len(s.lighter(boxes.points / 65535 * boxes.size, boxes.faces, 500)) <= 500
+
+
+def test_the_faces_are_shared_out_under_every_cap():
+    # few keep theirs, the others share alike
+    assert s.allowed([500, 50_000, 90_000], [Counter([0, 1, 2])]) == [500, 9750, 9750]
+    # copies count for what is drawn, not for what the page holds
+    assert s.allowed([50_000], [Counter({0: 3})]) == [s.PLATE_FACES]
+    assert s.allowed([50_000], [Counter({0: 40})]) == [s.DRAWN_FACES // 40]
+    many = s.allowed([50_000] * 10, [Counter([i]) for i in range(10)])
+    assert sum(many) <= s.PAGE_FACES and set(many) == {s.PAGE_FACES // 10}
+
+
+def test_the_page_holds_no_more_than_the_cap():
+    balls = [b.Solid(str(k), 1, ball(110) * (1 + k / 10), *[np.zeros(3)] * 3, "") for k in range(2)]
+    # a copy moved elsewhere is no new shape
+    copy = b.Solid("copy", 1, balls[0].tris + [100, 50, 0], *[np.zeros(3)] * 3, "")
+    text = s.views([[(balls[0], 1), (balls[1], 2), (copy, 1)]], ["#</script>"], np.array([(0, 0), (256, 0), (256, 256), (0, 256)]))
+    assert "<" not in text and "/" not in re.sub(r'"#[^"]*"', "", text)
+    data, shapes = decoded(f'<script type="application/json" id="solids">{text}</script>')
+    assert len(shapes) == 2 and [row[0] for row in data["plates"][0]] == [0, 1, 0]
+    assert 0.9 * s.PLATE_FACES < sum(len(faces) for _, faces in shapes) <= s.PLATE_FACES
 
 
 def test_the_package_writes_the_page_unless_told_not_to(studio, tmp_path):

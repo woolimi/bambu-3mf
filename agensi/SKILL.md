@@ -60,7 +60,8 @@ The file is written only after every plate has sliced. Bambu Studio slices it on
 `make_3mf.py` writes `parts-summary.html` beside `parts.3mf`. It is for the person: give them its path, or open it for them. It shows
 
 - the printer and nozzle, and the total time, filament weight and cost;
-- each plate from above with its parts where they print, its time, weight and cost;
+- each plate from above and in a 3D view to turn and zoom (its meshes are simplified for the page, the `.3mf` is not), its time,
+  weight and cost;
 - each part's material, walls, infill, support and brim, with its `role` as the reason: write in every part's `role` what it does
   and why it is set so, in one line;
 - the `!` lines of the report, large overhangs with supports off, and the support of each part;

@@ -158,7 +158,8 @@ report_stock(stock(*built))
 없이 열리고, 문구는 영어다. `make_3mf.py` 는 기본으로 이 page 를 쓰고 `--no-summary` 를 주면 쓰지 않는다.
 
 - 맨 위: 프로젝트 이름, 기종과 nozzle, 총 출력 시간, filament 무게, 원가
-- plate: 위에서 본 부품 배치 그림, 시간, 무게, 원가
+- plate: 위에서 본 부품 배치 그림, 돌리고 확대하는 3D view, 시간, 무게, 원가. 3D view 의 mesh 는 page 용으로 단순화한 것이고(plate 당 삼각형
+  2만 개, page 당 6만 개까지) 3MF 는 그대로다. WebGL 2 가 없는 브라우저와 인쇄물에는 위에서 본 그림이 나온다.
 - 부품: 재질, 벽, infill, support, brim 과 그 이유 한 줄. 이유는 `Part.role` 에서 가져오므로 부품마다 하는 일과 설정의 이유를 한 줄로 적는다.
 - 경고: `report()` 의 `!` 줄, support 를 끈 큰 overhang, 부품별 support
 - 검사하지 않은 것: 목록, 그것을 검사하는 Agensi 스킬의 이름, 무료판과 Pro 비교표. `summary_page.py` 와 같은 폴더에 `preflight.py` 가
