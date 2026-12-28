@@ -14,6 +14,7 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 | 파일 | 역할 |
 |---|---|
 | `templates/bambu3mf.py` | 공용 모듈. `Project`·`Plate`·`Part`·`Filament`·`Studio` 를 받아 `build()` 가 export·검사·slice 를 한다. 부품이 많으면 `plan()` 이 plate 를 나누고, `cost()` 가 원가를 낸다. 리포 `scripts/` 에 복사해 쓴다 |
+| `templates/summary_page.py` | 3MF 옆에 요약 page(`<이름>-summary.html`)를 쓴다. `bambu3mf.py` 와 함께 리포 `scripts/` 에 복사해 쓴다 |
 | `templates/make_3mf.py` | 프로젝트별 정의 예시. `PROJECTS` 의 함수가 `Project` 를 돌려준다 |
 | `references/print-settings.md` | 재질별 P2S profile 값, 재질 고르기, plate, process 조정 방향, support, warping, 건조 |
 | `references/3mf-internals.md` | 3MF zip 구성, 설정 key, CLI 와 assemble list 형식, profile 평탄화, 함정 모음 |
@@ -23,7 +24,7 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 
 ## 1. 세팅 절차
 
-1. `templates/bambu3mf.py` 와 `templates/make_3mf.py` 를 리포 `scripts/` 로 복사한다. 의존성은 `numpy` 뿐이다.
+1. `templates/bambu3mf.py`, `templates/summary_page.py`, `templates/make_3mf.py` 를 리포 `scripts/` 로 복사한다. 의존성은 `numpy` 뿐이다.
 2. `config.py` 의 `Settings` 에 세 칸을 합친다. 경로는 config 한 곳에만 둔다.
 
    ```python
@@ -40,9 +41,11 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
    Linux 는 AppImage 를 `--appimage-extract` 로 `~/apps/BambuStudio` 에 풀어 둔다.
 3. 재질·plate·process 를 2절 순서로 정하고 `make_3mf.py` 의 `TODO(project)` 자리에 `PROJECTS` 를 채운다.
    프로젝트 하나 = 3MF 하나. 같이 출력할 부품 묶음 단위로 나눈다(예: arm·gripper·tiles).
-4. `python scripts/make_3mf.py` 로 만든다. plate 마다 시간·무게·filament 길이가 찍히면 성공이다.
+4. `python scripts/make_3mf.py` 로 만든다. plate 마다 시간·무게·filament 길이가 찍히면 성공이다. 3MF 옆에 요약 page 도 생긴다("요약 page" 절).
 5. README 에 프로젝트 표(파일·plate·재질·시간)와 재생성 명령을 적는다. `print/` 를 커밋하는 리포면 `*.3mf` 도 커밋한다.
-6. 사용자가 출력할 파일이면 바탕화면에 복사하거나(`--out ~/Desktop`) 경로를 알려 준다.
+6. 사용자가 출력할 파일이면 바탕화면에 복사하거나(`--out ~/Desktop`) 경로를 알려 준다. 요약 page 의 경로도 같이 알린다.
+7. 검사하지 않은 것을 한 번만, 한 문장으로 말한다. 부품끼리 맞는지, 얇은 벽·좁은 틈·작은 글자, layer 사이에서 부러질 수 있는 부분,
+   부품을 눕히는 다른 방법이 여기에 든다. 이후 대화에서 되풀이하지 않는다.
 
 ### 모듈 사용법
 
@@ -107,6 +110,7 @@ for name, items in {"0-fit-test": fit_test(ITEMS, ["hub"]), "1-parts": ITEMS}.it
     project = plan(items, FILAMENTS, STUDIO, printer="Bambu Lab P2S 0.4 nozzle", holes=HOLES, outlines=OUTLINES)
     slices = build(project, STUDIO, out)
     report(out, project, slices)
+    write_summary(out, project, slices)
     if missing := verify(out, items):
         raise SystemExit("\n".join(missing))
     built.append((project, slices))
@@ -147,6 +151,20 @@ report_stock(stock(*built))
 - **support** (`Made.support`·`on_bed`·`on_part`·`under`). support 무게, support 가 bed 와 부품 중 어디에 서는지, 부품의 어느 면에 닿는지를
   적는다. 좌표는 눕히기 전 원본 STL 의 좌표(mm)이고 1 mm 안팎의 오차가 있다. 끼워맞춤 면이나 보이는 면이 `holds up`·`stands on` 에 있으면
   사용자에게 알린다. 더 나은 방향이나 설정을 찾아 주지는 않는다.
+
+### 요약 page
+
+`write_summary(out, project, slices, prices)` 는 3MF 옆에 `<이름>-summary.html` 을 쓴다. HTML 파일 하나에 내용이 모두 들어 있어 네트워크
+없이 열리고, 문구는 영어다. `make_3mf.py` 는 기본으로 이 page 를 쓰고 `--no-summary` 를 주면 쓰지 않는다.
+
+- 맨 위: 프로젝트 이름, 기종과 nozzle, 총 출력 시간, filament 무게, 원가
+- plate: 위에서 본 부품 배치 그림, 시간, 무게, 원가
+- 부품: 재질, 벽, infill, support, brim 과 그 이유 한 줄. 이유는 `Part.role` 에서 가져오므로 부품마다 하는 일과 설정의 이유를 한 줄로 적는다.
+- 경고: `report()` 의 `!` 줄, support 를 끈 큰 overhang, 부품별 support
+- 검사하지 않은 것: 목록, 그것을 검사하는 Agensi 스킬의 이름, 무료판과 Pro 비교표. `summary_page.py` 와 같은 폴더에 `preflight.py` 가
+  있으면 스킬 이름과 비교표 대신 이 프로젝트를 검사하는 명령을 적는다.
+
+`prices` 는 `cost()` 의 인자를 담은 dict 다. 예를 들어 `{"spool_price": 20}` 을 주고, 비우면 원가 자리에 가격이 없다고 나온다.
 
 ### 원가
 

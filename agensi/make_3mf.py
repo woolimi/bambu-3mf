@@ -1,7 +1,9 @@
 """Bambu Studio project (.3mf) from STL parts: written by Bambu Studio's own command line from a JSON definition,
-checked, and sliced plate by plate for its time and weight.
+checked, and sliced plate by plate for its time and weight. A summary page is written beside it.
 
     python3 make_3mf.py project.json [--out parts.3mf] [--studio PATH]     # "-" reads the definition from stdin
+    python3 make_3mf.py project.json --spool-price 20                      # the page then says what it costs
+    python3 make_3mf.py project.json --no-summary                          # no page
 
     {"printer": "P2S",
      "filaments": [{"material": "Bambu PLA Basic", "colour": "#FFFFFF"}],
@@ -24,6 +26,8 @@ import numpy as np
 
 import bambu3mf as b
 import locate as at
+import review_3mf as r
+import summary_page as s
 
 PROJECT = ("printer", "bed", "base_process", "process", "filaments", "parts", "plates", "tower")
 PLATE = ("name", "parts", "tower")
@@ -276,7 +280,10 @@ def main() -> None:
     ap.add_argument("definition", help='the project as JSON; "-" reads it from stdin')
     ap.add_argument("--out", type=Path, help="the .3mf to write (default: the definition's name, beside it)")
     ap.add_argument("--studio", type=Path, help="Bambu Studio's .app, folder or program (default: its usual place)")
+    ap.add_argument("--no-summary", action="store_true", help="leave out the summary page, <name>-summary.html beside the .3mf")
+    r.price_options(ap)
     a = ap.parse_args()
+    prices = r.prices_asked(ap, a)
     if a.definition == "-":
         data, folder, out = sys.stdin.buffer.read(), Path.cwd(), a.out or Path("project.3mf")
     else:
@@ -304,7 +311,11 @@ def main() -> None:
         b.report(made, project, plates)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(made, out)
-    print(f"written: {out}")
+        print(f"written: {out}")
+        if prices:
+            b.report_cost(b.cost((project, plates), **prices))
+        if not a.no_summary:
+            print(f"summary page: {s.write_summary(out, project, plates, prices)}")
 
 
 if __name__ == "__main__":

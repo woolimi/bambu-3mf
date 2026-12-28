@@ -4,8 +4,9 @@
 Each project is the P2S with its 0.20 mm Standard process and the keys set below, the Textured PEI plate, and
 its filaments; each part lies on its printing face. bambu3mf writes the project with the studio's command line,
 checks every mesh and setting went in, and slices every plate, so a plate that would not print stops here.
+summary_page writes a page of each project beside it, <name>-summary.html.
 
-    python scripts/make_3mf.py [parts] [tiles]     # default: all, into print/
+    python scripts/make_3mf.py [parts] [tiles] [--no-summary]     # default: all, into print/
 """
 from __future__ import annotations
 
@@ -16,12 +17,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bambu3mf import Filament, Part, Plate, Project, Studio, build, report  # noqa: E402
 from config import SETTINGS  # noqa: E402
+from summary_page import write_summary  # noqa: E402
 
 STUDIO = Studio(SETTINGS.studio, SETTINGS.studio_profiles)
 PLA = Filament("Bambu PLA Basic", "#FFFFFF")
 # functional parts: four walls (1.6 mm at a 0.4 nozzle) take the load before the infill does; gyroid holds every way
 PROCESS = {"wall_loops": "4", "sparse_infill_density": "20%", "sparse_infill_pattern": "gyroid",
            "enable_support": "1", "seam_position": "back"}
+
+#: what the page's cost comes from, `cost`'s arguments ({"spool_price": 20, "watts": 150, "kwh_price": 0.3}); None
+#: leaves the cost out
+PRICES = None
 
 
 def stl(name: str) -> Path:
@@ -60,6 +66,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("projects", nargs="*", help=f"which of {', '.join(PROJECTS)} (default: all)")
     ap.add_argument("--out", type=Path, default=SETTINGS.print, help="the folder the projects go in")
+    ap.add_argument("--no-summary", action="store_true", help="leave out the summary page of each project")
     a = ap.parse_args()
     unknown = sorted(set(a.projects) - set(PROJECTS))
     if unknown:
@@ -67,7 +74,10 @@ def main() -> None:
     for name in a.projects or PROJECTS:
         project = PROJECTS[name]()
         out = a.out.expanduser() / f"{name}.3mf"
-        report(out, project, build(project, STUDIO, out))
+        slices = build(project, STUDIO, out)
+        report(out, project, slices)
+        if not a.no_summary:
+            print(f"summary page: {write_summary(out, project, slices, PRICES)}")
 
 
 if __name__ == "__main__":

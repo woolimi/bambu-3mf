@@ -930,8 +930,13 @@ def outline(tris: np.ndarray, height: float) -> list[np.ndarray]:
     along = ends[1] - ends[0]
     back = along[:, 1] * n[:, 0] - along[:, 0] * n[:, 1] < 0      # the outside is on the right
     start, end = np.where(back[:, None], ends[1], ends[0]), np.where(back[:, None], ends[0], ends[1])
+    return chained(zip(map(tuple, start), map(tuple, end)))
+
+
+def chained(edges: Iterable[tuple[tuple, tuple]]) -> list[np.ndarray]:
+    """The loops that edges, each from a point to a point, make end to start, each a row of points."""
     after: dict[tuple, list[tuple]] = {}
-    for p, q in zip(map(tuple, start), map(tuple, end)):
+    for p, q in edges:
         if p != q:
             after.setdefault(p, []).append(q)
     loops = []
@@ -979,6 +984,27 @@ def sharp_corners(loop: np.ndarray) -> int:
         else:
             i += 1
     return corners
+
+
+def overhang(parts: list[np.ndarray]) -> float:
+    """The area of an object's faces turned more than 45 degrees down above the bed, cm2, but for those that lie on
+    another of its parts. Hole ceilings and bridges count too. `parts` are the triangles of each part."""
+    tris = np.concatenate(parts)
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    size = np.linalg.norm(n, axis=1)
+    down = (n[:, 2] < -0.7071 * size) & (tris[:, :, 2].min(1) > tris[:, :, 2].min() + 0.3)
+    area = float(size[down].sum()) / 2
+    if len(parts) > 1 and area:
+        lo, hi = tris.min((0, 1))[:2], tris.max((0, 1))[:2]
+        cells, z, t = rastered(tris, lo, np.ceil((hi - lo) / CELL).astype(int) + 1)
+        up = n[t, 2] > 0
+        # sorted by cell and then height
+        tops, faces_down = np.sort(cells[up] * 1e4 + z[up]), down[t]
+        # a cell on the edge between two triangles comes once for each
+        under, one = np.unique(np.round(cells[faces_down] * 1e4 + z[faces_down], 3), return_index=True)
+        held = np.searchsorted(tops, under + 0.05) > np.searchsorted(tops, under - 0.05)
+        area -= float((size[t[faces_down]] / -n[t[faces_down], 2])[one][held].sum()) * CELL ** 2
+    return max(area, 0.0) / 100
 
 
 def adhesion(name: str, tris: np.ndarray, first_layer: float, kinds: Iterable[str], brim: float, how: str,
@@ -1154,6 +1180,24 @@ def faces(part: Solid, at: np.ndarray, normals: np.ndarray, frame: tuple[np.ndar
     return out
 
 
+def standing(plate: str, there: dict[tuple[str, int], tuple[dict[str, str], list[Solid]]]
+             ) -> list[tuple[dict[str, str], dict[str, str], list[Solid]]]:
+    """The objects of one plate (its body in model_settings) that print, in the plate's order: the ids the plate has
+    them by, their own settings and their parts. `there` is from `solids`."""
+    out = []
+    for body in re.findall(r"<model_instance>(.*?)</model_instance>", plate, re.S):
+        ids = metadata(body)
+        own, parts = there.get((ids.get("object_id"), int(ids.get("instance_id", 0))), ({}, []))
+        if own.get("printable") == "0":
+            continue
+        if not parts:
+            print(f"warning: plate {metadata(plate).get('plater_id', '1')}: object {own.get('name', '?')} has no mesh to "
+                  "check", file=sys.stderr)
+            continue
+        out.append((ids, own, parts))
+    return out
+
+
 def made(z: zipfile.ZipFile, plate: str, there: dict[tuple[str, int], tuple[dict[str, str], list[Solid]]], cfg: dict,
          machine: dict, frames: dict[str, tuple[np.ndarray, np.ndarray]]) -> list[Made]:
     """The objects of one plate (its body in model_settings) as they print, or, before a slice, what may lift them."""
@@ -1172,15 +1216,8 @@ def made(z: zipfile.ZipFile, plate: str, there: dict[tuple[str, int], tuple[dict
         if machine.get("printable_area") else np.array([256.0, 256.0])
     open_printer = machine.get("printer_structure") == "i3" or machine.get("printer_model") in OPEN_PRINTERS
     out = []
-    for body in re.findall(r"<model_instance>(.*?)</model_instance>", plate, re.S):
-        ids = metadata(body)
-        own, parts = there.get((ids.get("object_id"), int(ids.get("instance_id", 0))), ({}, []))
+    for ids, own, parts in standing(plate, there):
         name = own.get("name", "?")
-        if own.get("printable") == "0":
-            continue
-        if not parts:
-            print(f"warning: plate {index}: object {name} has no mesh to check", file=sys.stderr)
-            continue
         tris = np.concatenate([p.tris for p in parts])
         trace = (traces or {}).get(ids.get("identify_id"))
         setting = lambda k, default: first(own.get(k, cfg.get(k, default)))  # noqa: E731

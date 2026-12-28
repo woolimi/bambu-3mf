@@ -3,7 +3,7 @@
 
 A script of the package is one file: an agent there runs it alone, so what it imports from this repo is written into
 it. Each file of agensi/ is an entry (make_3mf.py, review_3mf.py) or a module of one; an entry reaches the names of
-templates/bambu3mf.py and scripts/review_3mf.py through the alias it imports them by, and the definitions it reaches,
+templates/bambu3mf.py, templates/summary_page.py and scripts/review_3mf.py through the alias it imports them by, and the definitions it reaches,
 and those these reach, are copied as they stand, comments and all. What it does not reach is left out.
 
     python3 scripts/build_agensi.py [--out dist/agensi]
@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "agensi"
 #: each entry's modules by import name, in the order they go into it
 ENTRIES = {
-    "make_3mf.py": {"bambu3mf": ROOT / "templates/bambu3mf.py", "locate": SOURCE / "locate.py"},
+    "make_3mf.py": {"bambu3mf": ROOT / "templates/bambu3mf.py", "locate": SOURCE / "locate.py",
+                    "review_3mf": ROOT / "scripts/review_3mf.py", "summary_page": ROOT / "templates/summary_page.py"},
     "review_3mf.py": {"bambu3mf": ROOT / "templates/bambu3mf.py", "locate": SOURCE / "locate.py",
                       "review_3mf": ROOT / "scripts/review_3mf.py"},
 }

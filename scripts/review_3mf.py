@@ -48,7 +48,7 @@ def values(v) -> list[str]:
 
 def shapes(z: zipfile.ZipFile) -> dict[str, dict]:
     """Each object as it stands on the bed: its size, its lowest point, the area it stands on, and the area of
-    its faces turned more than 45 degrees down above the bed (hole ceilings and bridges count too)."""
+    its faces turned down above the bed (bambu3mf.overhang)."""
     out = {}
     for (oid, _), (_, parts) in b.solids(z).items():
         if not parts:
@@ -60,10 +60,9 @@ def shapes(z: zipfile.ZipFile) -> dict[str, dict]:
         area = np.linalg.norm(n, axis=1) / 2
         nz = n[:, 2] / np.maximum(np.linalg.norm(n, axis=1), 1e-12)
         floor = (nz < -0.99) & (np.abs(t[:, :, 2].max(1) - lo[2]) < 0.05)
-        down = (nz < -0.7071) & (t[:, :, 2].min(1) > lo[2] + 0.3)
         out[oid] = {"size": [round(float(x), 1) for x in hi - lo], "z0": round(float(lo[2]), 3),
                     "footprint_cm2": round(float(area[floor].sum()) / 100, 2),
-                    "down_cm2": round(float(area[down].sum()) / 100, 2)}
+                    "down_cm2": round(b.overhang([p.tris for p in parts]), 2)}
     return out
 
 

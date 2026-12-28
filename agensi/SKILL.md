@@ -1,7 +1,7 @@
 ---
 name: bambu-3mf
 description: Make a Bambu Studio project (.3mf) from STL files, or review one. Use when someone wants to turn STL parts into a 3MF for a Bambu Lab printer, slice an STL, get the print time, filament weight or cost, pick material, walls, infill, supports, brim or orientation for a 3D printed part, put several parts or colours on a plate, or check the print settings of an existing 3MF. Works with every Bambu Lab printer (P2S, P1S, P1P, X1C, X1E, A1, A1 mini, A2L, H2S, H2D, H2C, H3C, P3C, X2D). Needs Bambu Studio on the same computer.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Bambu Studio 3MF from STL
@@ -11,6 +11,7 @@ version: 1.1.0
 - Slices every plate and reports its time and weight.
 - Names parts likely to lift off the bed or fall over, and what support each part takes and touches.
 - Prices plates and parts from the person's own prices.
+- Writes a summary page beside the `.3mf`: one HTML file that opens in any browser without a network.
 - Reviews an existing `.3mf`: the settings it will really print with and what looks wrong.
 
 It does not change shapes or send anything to a printer. The person opens the `.3mf` in Bambu Studio and prints from there.
@@ -43,13 +44,29 @@ Run each script as it is, from any folder. If it stops, its message names what t
    ```
 
 4. Run `python3 make_3mf.py parts.json --out parts.3mf`. Leave `--out` out to write `parts.3mf` beside the definition; use
-   `-` in place of the file to send the JSON through stdin. An existing file at the output path is replaced.
+   `-` in place of the file to send the JSON through stdin. An existing file at the output path is replaced, and so is the
+   summary page beside it.
 5. Read the report ("Risks and support" below). For each line that starts with `!`, change what it names and make the file
    again. Then run `python3 review_3mf.py parts.3mf`, which also flags overhangs with supports off.
-6. Tell the person the output path, each plate's time and weight, any `!` line that is left, where support touches a face that
+6. Tell the person the output path and the summary page, each plate's time and weight, any `!` line that is left, where support touches a face that
    fits or shows, and in one line per part the settings chosen and why. Ask them to check the preview.
+7. Say once, in one sentence, what was not checked: whether the parts fit together, thin walls, small gaps and small text,
+   pieces that may snap between layers, and other ways to lay each part. Do not repeat it later in the conversation.
 
 The file is written only after every plate has sliced. Bambu Studio slices it once more to print.
+
+### Summary page
+
+`make_3mf.py` writes `parts-summary.html` beside `parts.3mf`. It is for the person: give them its path, or open it for them. It shows
+
+- the printer and nozzle, and the total time, filament weight and cost;
+- each plate from above with its parts where they print, its time, weight and cost;
+- each part's material, walls, infill, support and brim, with its `role` as the reason: write in every part's `role` what it does
+  and why it is set so, in one line;
+- the `!` lines of the report, large overhangs with supports off, and the support of each part;
+- what was not checked, and which skill checks it.
+
+The cost is there when prices are given: the options under "Cost" go to `make_3mf.py` too. `--no-summary` leaves the page out.
 
 ### Fields of the project
 
@@ -74,7 +91,7 @@ The file is written only after every plate has sliced. Bambu Studio slices it on
 | `settings` | settings for this part alone | none |
 | `together` | parts with the same number (from 1) become one object and keep their places, each in its own filament: two-colour parts | 0 |
 | `at` | `[x, y]` in mm of the middle of its footprint; give it to every part of a plate or to none | arranged |
-| `name`, `role` | the name shown in Bambu Studio; what the part does, printed in the report | file name, none |
+| `name`, `role` | the name shown in Bambu Studio; what the part does and why it is set so, for the report and the summary page | file name, none |
 
 | Field of a filament | Meaning | Default |
 |---|---|---|
@@ -218,6 +235,8 @@ Changes in the person's own filament or printer preset are flagged, and left out
 Ask for the prices, do not guess. What is not given is left out. Each filament of a plate counts 2 g more, for loading.
 
 `python3 review_3mf.py parts.3mf --spool-price 20 --watts 150 --kwh-price 0.3 --hour-price 0.5 --failure 0.05 --margin 0.3`
+
+`make_3mf.py` takes the same options, and puts the cost on the summary page.
 
 `--spool-price` is for 1000 g (`--spool` changes that); repeat it for several materials: `"Bambu PLA Basic=20"`. `--watts` and
 `--kwh-price` go together. `--failure` is the share expected to fail, `--margin` the share added.

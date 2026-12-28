@@ -40,6 +40,9 @@ left in English. The Python module and its docstrings are in English.
   what to change: tall on a small base, long in a material that shrinks (ABS, ASA, PC, PA, PETG), or a first layer too
   small to hold. It weighs each part's support and says where it stands and which faces it touches, in the part's own
   coordinates. Given prices, it says what each plate and part costs. See [Before you print](#before-you-print).
+- **A summary page.** Beside each project goes one HTML file that opens offline: every plate drawn from above with its
+  time, weight and cost, every part's settings with the reason, the warnings, and what was not checked. See
+  [Summary page](#summary-page).
 - **Settings from what each part does.** Before any setting, each part gets a card: what it carries, how it is
   loaded, what mates with it (self-tapping screws, press-fit pockets, snaps, faces on the bed), and where it works
   (heat, outdoors, in the hand). Material, walls, infill, support, brim and orientation follow from the card.
@@ -90,7 +93,7 @@ python3 bambu-3mf/scripts/review_3mf.py print/*.3mf
 
 To write projects from your own build:
 
-1. Copy `templates/bambu3mf.py` and `templates/make_3mf.py` into your repo's `scripts/`.
+1. Copy `templates/bambu3mf.py`, `templates/summary_page.py` and `templates/make_3mf.py` into your repo's `scripts/`.
 2. Add `studio`, `studio_profiles` and `print` paths to your `config.py` (`SKILL.md` §1 has the snippet).
 3. Describe your projects in `make_3mf.py`.
 4. Run `python scripts/make_3mf.py`.
@@ -98,6 +101,7 @@ To write projects from your own build:
 ```python
 from pathlib import Path
 from bambu3mf import Filament, Part, Plate, Project, Studio, build, report
+from summary_page import write_summary
 
 studio = Studio(Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"),
                 Path("/Applications/BambuStudio.app/Contents/Resources/profiles/BBL"))
@@ -110,7 +114,9 @@ project = Project(
     process={"wall_loops": "4", "sparse_infill_density": "20%", "sparse_infill_pattern": "gyroid"},
 )
 out = Path("print/parts.3mf")
-report(out, project, build(project, studio, out))
+slices = build(project, studio, out)
+report(out, project, slices)
+write_summary(out, project, slices)      # print/parts-summary.html
 ```
 
 For a project of many parts, list the parts and their counts and let `plan` make the plates:
@@ -168,6 +174,36 @@ python3 scripts/review_3mf.py part.3mf --spool-price 20 --watts 150 --kwh-price 
 A part pays for its own filament with its support and brim. Starts and the prime tower are shared by weight (by time, for a filament no part has), and the
 plate's time by how long the nozzle works on each part, so the parts add up to the plate.
 
+### Summary page
+
+`write_summary(out, project, slices, prices)` writes `<name>-summary.html` beside the project. Its numbers are those of
+the build's slices, its drawings the parts where the project has them. `prices` is a dictionary of `cost`'s arguments;
+leave it out and the page has no cost. `Part.role` is shown as the reason for a part's settings. `make_3mf.py` writes the
+page by default, `--no-summary` leaves it out. The page is one file with nothing to fetch, so it can be sent along with
+the `.3mf`.
+
+A build does not check whether the parts fit together, and the page says so. That is what the Pro edition adds:
+
+| Feature | Free | Pro |
+|---|---|---|
+| Bambu Studio project from STL files | Yes | Yes |
+| Settings chosen from what each part does | Yes | Yes |
+| Print time, filament weight and cost | Yes | Yes |
+| Warnings of parts that may lift, warp or fall over | Yes | Yes |
+| Support of each part: weight and the faces it touches | Yes | Yes |
+| Review of an existing 3MF | Yes | Yes |
+| Summary page | Yes | Yes |
+| Check that the parts fit together | No | Yes |
+| Check of thin walls, small gaps and small text | No | Yes |
+| Check for pieces that may snap between layers | No | Yes |
+| Other ways to lay each part, compared | No | Yes |
+| Report with a 3D view | No | Yes |
+
+Free is this repo, and "Make a Bambu Studio 3MF from STL Files" on Agensi. Pro is "Bambu Studio 3MF Pro: Make It and Check
+It Will Fit" on Agensi.
+
+### Printers and nozzles
+
 The defaults are a P2S with a 0.4 mm nozzle, its default process (`0.20mm Standard @BBL P2S`) and the Textured PEI
 plate. For another printer set `printer`, by its machine profile's name (`"Bambu Lab A1 mini 0.6 nozzle"`): the process
 is that profile's default, and a material such as `"Bambu PETG HF"` becomes the filament preset that lists the printer
@@ -205,8 +241,9 @@ needs the studio's paths passed in; neither has been run yet.
 ## Marketplace package
 
 `python3 scripts/build_agensi.py` writes a package of three files into `dist/agensi/` for the Agensi marketplace, where
-each script runs alone: `make_3mf.py` (a project from a JSON definition) and `review_3mf.py`, with `bambu3mf.py`
-written into both, and their `SKILL.md`. `LISTING.md`, a draft of the listing, lands beside them and is not uploaded.
+each script runs alone: `make_3mf.py` (a project from a JSON definition, and its summary page) and `review_3mf.py`, with
+what they use of `bambu3mf.py` and `summary_page.py` written into them, and their `SKILL.md`. `LISTING.md`, a draft of
+the listing, lands beside them and is not uploaded.
 The sources are in `agensi/`.
 
 ## Related

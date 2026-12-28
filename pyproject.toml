@@ -11,7 +11,7 @@ license = { file = "LICENSE" }
 dependencies = ["numpy"]
 
 [tool.setuptools]
-py-modules = ["bambu3mf"]
+py-modules = ["bambu3mf", "summary_page"]
 
 [tool.setuptools.package-dir]
 "" = "templates"
