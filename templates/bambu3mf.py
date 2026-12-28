@@ -18,7 +18,8 @@ For many parts, `plan` makes the plates from the parts and how many of each are 
 the ones to print first, `stock` counts the spools to buy, and `verify` reads a written file back for its parts.
 
 Each sliced plate lists its objects as they print (`Made`): the filament each takes, the support it needs and where
-that stands and touches, and what may lift off the bed or fall over, with what to change. `cost` prices the plates
+that stands and touches, what may lift off the bed or fall over, with what to change, and what a quick look at its shape
+finds worth checking (`Doubt`), which is no finding. `cost` prices the plates
 and the parts from the same slices.
 """
 from __future__ import annotations
@@ -34,7 +35,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -108,6 +109,11 @@ STL_RECORD = np.dtype([("normal", "<f4", 3), ("tri", "<f4", (3, 3)), ("attr", "<
 DOWN = np.array([0.0, 0.0, -1.0])
 # a part this many times taller than the side of a square as large as its first layer is slender
 SLENDER = 2.9
+# a section is worth checking under this area, cm2, that is this many times smaller than one above it with as many times
+# its side standing on it, or than one below it with STEM times its side
+NECK_CM2, NECK, STEM = 1.0, 3.0, 8.0
+# faces turned down are many from this area, cm2, and this share of the surface, or this weight of support for the part's own
+MUCH_CM2, MUCH_SHARE, MUCH_HELD = 1.0, 0.1, 0.2
 # a first layer smaller than this, cm2, or than this share of the part's outline seen from above, holds too little
 SMALL_CONTACT, SMALL_SHARE = 0.2, 0.02
 # a brim this wide, mm, holds a slender part or a small first layer; one this wide, the corners of a long part
@@ -215,6 +221,22 @@ class Touch:
     faces: tuple[float, float, float]
     lo: tuple[float, float, float]
     hi: tuple[float, float, float]
+    #: which of the object's parts, where two go by one name
+    index: int = 0
+
+
+@dataclass(frozen=True)
+class Doubt:
+    """Something seen on an object that may matter in print: a quick look at its shape, or at where the slice
+    has support standing on it, and no check of either."""
+    #: "thin", "gap", "neck", "support" or "side"; an object has one of each at most
+    kind: str
+    text: str
+    #: which of the object's parts
+    part: int = 0
+    #: where, mm from the object's least corner, and half the width of the section there; none for the whole object
+    at: tuple[float, float, float] | None = None
+    across: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -235,6 +257,8 @@ class Made:
     under: list[Touch]
     #: what may lift off the bed or fall over, with what to change
     risks: list[str]
+    #: what is worth checking, and was not
+    doubts: list[Doubt] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -908,15 +932,15 @@ def traced(gcode: Iterable[str]) -> dict[str, Trace]:
     return out
 
 
-def outline(tris: np.ndarray, height: float) -> list[np.ndarray]:
-    """The loops a mesh's surface makes at a height, each a row of points: outsides counter-clockwise, holes the
-    other way."""
+def section(tris: np.ndarray, height: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The lines a mesh's surface makes at a height, the solid on their left: their starts, their ends, and how far the
+    surface leans there, 0 for an upright wall to 1."""
     above = tris[:, :, 2] >= height
     count = above.sum(1)
     cut = tris[(count == 1) | (count == 2)]
     above = above[(count == 1) | (count == 2)]
     if not len(cut):
-        return []
+        return np.empty((0, 2)), np.empty((0, 2)), np.empty(0)
     # the corner alone on its side, and the edges to the other two, taken from below to above so that two
     # triangles that share an edge find the same point on it
     lone = np.where(above.sum(1) == 1, above.argmax(1), (~above).argmax(1))
@@ -931,7 +955,14 @@ def outline(tris: np.ndarray, height: float) -> list[np.ndarray]:
     n = np.cross(cut[:, 1] - cut[:, 0], cut[:, 2] - cut[:, 0])
     along = ends[1] - ends[0]
     back = along[:, 1] * n[:, 0] - along[:, 0] * n[:, 1] < 0      # the outside is on the right
-    start, end = np.where(back[:, None], ends[1], ends[0]), np.where(back[:, None], ends[0], ends[1])
+    lean = np.abs(n[:, 2]) / np.maximum(np.linalg.norm(n, axis=1), 1e-12)
+    return np.where(back[:, None], ends[1], ends[0]), np.where(back[:, None], ends[0], ends[1]), lean
+
+
+def outline(tris: np.ndarray, height: float) -> list[np.ndarray]:
+    """The loops a mesh's surface makes at a height, each a row of points: outsides counter-clockwise, holes the
+    other way."""
+    start, end, _ = section(tris, height)
     return chained(zip(map(tuple, start), map(tuple, end)))
 
 
@@ -1062,6 +1093,153 @@ def adhesion(name: str, tris: np.ndarray, first_layer: float, kinds: Iterable[st
     return out
 
 
+def levels(tris: np.ndarray, most: int = 32) -> list[float]:
+    """Heights to look at a mesh at: between each two of its flat faces, and evenly where those are far apart."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    flat = np.abs(n[:, 2]) > 0.999 * np.linalg.norm(n, axis=1)
+    z = tris[:, :, 2]
+    ends = np.unique(np.r_[z.min(), z.max(), z[flat, 0]].round(2))
+    between = sorted(((b - a, a) for a, b in zip(ends, ends[1:]) if b - a > 0.1), reverse=True)[:most]
+    out = []
+    for tall, low in between:
+        many = math.ceil(tall / float(np.ptp(z)) * most)
+        out += [float(low + (k + 0.5) * tall / many) for k in range(many)]
+    return sorted(out)
+
+
+def within(points: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+    """Whether each point lies in the solid whose section the lines are, one body over another counted once."""
+    x, y = points[:, 0][:, None], points[:, 1][:, None]
+    up, down = (start[:, 1] <= y) & (end[:, 1] > y), (end[:, 1] <= y) & (start[:, 1] > y)
+    rise = np.where(end[:, 1] == start[:, 1], 1.0, end[:, 1] - start[:, 1])
+    right = start[:, 0] + (y - start[:, 1]) * (end[:, 0] - start[:, 0]) / rise > x
+    return (up & right).sum(1) > (down & right).sum(1)
+
+
+def narrow(start: np.ndarray, end: np.ndarray, lean: np.ndarray, wall: float, gap: float
+           ) -> dict[str, tuple[float, np.ndarray, int]]:
+    """The narrowest wall ("thin") under `wall` and the narrowest gap under `gap` in a section: how wide, its middle,
+    and the line it was seen from. Two upright faces turned to each other make one, over a millimetre or so; the point
+    of a wedge does not."""
+    way = end - start
+    long = np.hypot(*way.T)
+    step = max(0.2, float(long.sum()) / 20_000)
+    good = (long > 1e-6) & (lean < 0.7)
+    many = np.where(good, np.ceil(long / step), 0).astype(int)
+    share = long / np.maximum(many, 1)
+    line = np.repeat(np.arange(len(long)), many)
+    if not len(line):
+        return {}
+    part = (np.arange(len(line)) - np.repeat(np.cumsum(many) - many, many) + 0.5) / many[line]
+    at = start[line] + way[line] * part[:, None]
+    out = np.stack([way[line, 1], -way[line, 0]], 1) / long[line][:, None]
+    # points of cells side by side, as wide as what is looked for
+    cell = np.floor((at - at.min(0)) / max(wall, gap)).astype(np.int64) + 1
+    row = int(cell[:, 1].max()) + 2
+    key = cell[:, 0] * row + cell[:, 1]
+    order = np.argsort(key, kind="stable")
+    width = {"thin": np.full(len(line), np.inf), "gap": np.full(len(line), np.inf)}
+    for beside in [i * row + j for i in (-1, 0, 1) for j in (-1, 0, 1)]:
+        first = np.searchsorted(key[order], key + beside)
+        count = np.searchsorted(key[order], key + beside, "right") - first
+        p = np.repeat(np.arange(len(line)), count)
+        q = order[np.arange(len(p)) - np.repeat(np.cumsum(count) - count, count) + first[p]]
+        facing = (out[p] * out[q]).sum(1) < -0.9
+        p, q = p[facing], q[facing]
+        to = at[q] - at[p]
+        far, aside = (to * out[p]).sum(1), np.abs(to[:, 0] * out[p, 1] - to[:, 1] * out[p, 0])
+        for kind, deep, limit in (("thin", -far, wall), ("gap", far, gap)):
+            hit = (deep > 0.02) & (deep < limit - 0.02) & (aside <= 0.6 * step)
+            np.minimum.at(width[kind], p[hit], deep[hit])
+    found = {}
+    for kind, sign in (("thin", -1), ("gap", 1)):
+        some = np.flatnonzero(np.isfinite(width[kind]))
+        skip = len(some) // 400 + 1
+        some = some[::skip]
+        if not len(some):
+            continue
+        deep = width[kind][some]
+        # solid between the two and none beyond, or the other way round, with every body of the object there
+        near, middle, past = (within(at[some] + out[some] * (sign * d)[:, None], start, end)
+                              for d in (np.full(len(some), -0.05), deep / 2, deep + 0.05))
+        some = some[(near == past) & (near == (kind == "gap")) & (middle == (kind == "thin"))]
+        while len(some):
+            least = some[width[kind][some].argmin()]
+            close = np.hypot(*(at[some] - at[least]).T) < 3
+            if share[line[some[close]]].sum() * skip >= 1.5:
+                wide = float(np.median(width[kind][some[close]]))
+                found[kind] = wide, at[least] + out[least] * sign * wide / 2, int(line[least])
+                break
+            some = some[~close]
+    return found
+
+
+def doubted(parts: list[np.ndarray], nozzle: float, held: float = 0.0) -> list[Doubt]:
+    """What a quick look at an object finds worth checking, from the triangles of its parts as it stands: thin walls and
+    narrow gaps, a narrow section under much of the object, and many faces turned down where another side has few.
+    `held` is the weight of its support against its own."""
+    tris = np.concatenate(parts)
+    lo, hi = tris.min((0, 1)), tris.max((0, 1))
+    seen: dict[str, list] = {"thin": [], "gap": []}
+    areas = []
+    for z in levels(tris):
+        cuts = [section(p[(p[:, :, 2].min(1) < z) & (p[:, :, 2].max(1) >= z)], z) for p in parts]
+        start, end, lean = (np.concatenate(column) for column in zip(*cuts))
+        if not len(start):
+            continue
+        of = np.repeat(np.arange(len(cuts)), [len(c[0]) for c in cuts])
+        # from a corner of its own, or the sums lose their last digits
+        a, b = start - lo[:2], end - lo[:2]
+        own = np.bincount(of, (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) / 2, len(parts))
+        areas.append((z - lo[2], max(float(own.sum()), 0.01), int(own.argmax()), start.min(0), start.max(0)))
+        for kind, (wide, at, line) in narrow(start, end, lean, 2 * nozzle, nozzle).items():
+            seen[kind].append((wide, z - lo[2], at, int(of[line])))
+    out = []
+
+    def spot(kind: str, text: str, part: int, at: np.ndarray, z: float, across: float = 0.0) -> None:
+        out.append(Doubt(kind, text, part, tuple(round(float(v), 2) for v in (*(at - lo[:2]), z)), round(across, 2)))
+
+    for kind, text in (("thin", "thin place, about {} mm near z {:.0f} mm "
+                                f"(under {2 * nozzle:g} mm, two lines of the {nozzle:g} mm nozzle): "
+                                "may print thinner than drawn or not at all"),
+                       ("gap", "narrow gap, about {} mm near z {:.0f} mm "
+                               f"(under {nozzle:g} mm, one line of the {nozzle:g} mm nozzle): may close up in print")):
+        if seen[kind]:
+            least = min(seen[kind], key=lambda s: s[0])[0]
+            alike = [s for s in seen[kind] if s[0] < least + 0.05]
+            wide, z, at, part = alike[len(alike) // 2]
+            spot(kind, text.format(f"{wide:.2f}".rstrip("0").rstrip("."), z), part, at, z)
+    necks = []
+    for i, (z, area, part, least, most) in enumerate(areas):
+        above, side = float(hi[2] - lo[2]) - z, math.sqrt(area)
+        wider = max((a[1] for a in areas[i + 1:]), default=0.0) > NECK * area and above > NECK * side
+        stem = max((a[1] for a in areas[:i]), default=0.0) > NECK * area and above > STEM * side
+        if z > 1 and area < NECK_CM2 * 100 and (wider or stem):
+            necks.append((above / side, z, area, above, part, least, most))
+    if necks:
+        _, z, area, above, part, least, most = max(necks, key=lambda n: n[0])
+        spot("neck", f"narrow section, {area / 100:.2f} cm² at z {z:.0f} mm with {above:.0f} mm standing above it: "
+                     "may snap between layers", part, (least + most) / 2, z, float(np.hypot(*(most - least))) / 2)
+    down = overhang(parts)
+    size = float(np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1).sum()) / 200
+    if down >= MUCH_CM2 and (down >= MUCH_SHARE * size or held >= MUCH_HELD):
+        others = []
+        for way in np.concatenate([np.eye(3), -np.eye(3)[:2]]):
+            turned_ = [p @ rot_to(way, DOWN).T for p in parts]
+            whole = np.concatenate(turned_)
+            n = np.cross(whole[:, 1] - whole[:, 0], whole[:, 2] - whole[:, 0])
+            low = whole[:, :, 2].max(1) < whole[:, :, 2].min() + 0.05
+            foot = -float(n[low, 2].sum()) / 200
+            # a side to stand on
+            if foot >= 1 and float(np.ptp(whole[:, :, 2])) <= SLENDER * math.sqrt(foot * 100):
+                others.append(overhang(turned_))
+        if others and min(others) <= down / 2:
+            few = f"{min(others):.1f} cm²" if min(others) >= 0.05 else "none"
+            out.append(Doubt("side", f"{down:.1f} cm² of faces turned down as it lies, {few} on another side: "
+                                     "another side down may need less support"))
+    return out
+
+
 def rastered(tris: np.ndarray, lo: np.ndarray, shape: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Where the middles of a grid's cells (CELL wide, from `lo`) meet a mesh: the cell's number, the height and the
     triangle, a row for every surface over a cell."""
@@ -1142,11 +1320,12 @@ def touched(parts: list[Solid], lines: np.ndarray, bed: float, layer: float, top
             if hit.any():
                 at = np.stack([lo[0] + (cells[hit] // shape[1] + 0.5) * CELL,
                                lo[1] + (cells[hit] % shape[1] + 0.5) * CELL, z[hit]], 1)
-                found[stands] += faces(part, at, n[t[hit]], frames.get(part.source))
+                found[stands] += faces(part, at, n[t[hit]], frames.get(part.source), k)
     return on_bed, *(sorted(found[k], key=lambda touch: -touch.cm2) for k in (True, False))
 
 
-def faces(part: Solid, at: np.ndarray, normals: np.ndarray, frame: tuple[np.ndarray, np.ndarray] | None) -> list[Touch]:
+def faces(part: Solid, at: np.ndarray, normals: np.ndarray, frame: tuple[np.ndarray, np.ndarray] | None,
+          index: int) -> list[Touch]:
     """The touched points of a part, one a cell, gathered into stretches of surface and told in the part's own
     coordinates: its file's, or its STL's as drawn where `frame` says how to turn them back."""
     boxes, which = np.unique(np.floor(at / REACH).astype(int), axis=0, return_inverse=True)
@@ -1178,8 +1357,20 @@ def faces(part: Solid, at: np.ndarray, normals: np.ndarray, frame: tuple[np.ndar
         if area >= 0.05:      # less is the grid's own noise
             out.append(Touch(part.name, area, tuple(round(float(v), 2) + 0.0 for v in way),
                              tuple(round(float(v), 1) + 0.0 for v in points[mine].min(0)),
-                             tuple(round(float(v), 1) + 0.0 for v in points[mine].max(0))))
+                             tuple(round(float(v), 1) + 0.0 for v in points[mine].max(0)), index))
     return out
+
+
+def stood_on(touch: Touch, parts: list[Solid], frames: dict[str, tuple[np.ndarray, np.ndarray]]) -> Doubt:
+    """Support that stands on a part, as a thing worth checking."""
+    k = touch.index
+    at, frame = (np.array(touch.lo) + touch.hi) / 2, frames.get(parts[k].source)
+    if frame is not None:
+        at = at @ np.linalg.inv(frame[1]) - frame[0]
+    at = (at - parts[k].offset) @ np.linalg.inv(parts[k].turn) + parts[k].move
+    at = at - np.concatenate([p.tris for p in parts]).min((0, 1))
+    return Doubt("support", f"support stands on the part, {touch.cm2:.1f} cm² near z {at[2]:.0f} mm: if that face mates with "
+                            "another part, the fit may suffer", k, tuple(round(float(v), 2) for v in at))
 
 
 def standing(plate: str, there: dict[tuple[str, int], tuple[dict[str, str], list[Solid]]]
@@ -1260,7 +1451,12 @@ def made(z: zipfile.ZipFile, plate: str, there: dict[tuple[str, int], tuple[dict
             on_bed, on_part, under = touched(parts, lines, floor + layer_one + layer / 2, max(layer, trace.thick),
                                              float(setting("support_top_z_distance", 0.2)),
                                              float(setting("support_bottom_z_distance", 0.2)), frames)
-        out.append(Made(name, weights, support, trace.seconds if trace else 0.0, on_bed, on_part, under, risks))
+        nozzle = float(first(cfg.get("nozzle_diameter") or machine.get("nozzle_diameter") or 0.4))
+        own_grams = sum(weights.values()) - sum(support.values())
+        doubts = doubted([p.tris for p in parts], nozzle, sum(support.values()) / own_grams if own_grams > 0 else 0.0)
+        if on_part:
+            doubts.append(stood_on(on_part[0], parts, frames))
+        out.append(Made(name, weights, support, trace.seconds if trace else 0.0, on_bed, on_part, under, risks, doubts))
     return out
 
 
@@ -1323,6 +1519,27 @@ def sliced(path: Path, studio: Studio,
 def counted(lines: Iterable[str]) -> list[str]:
     """Each line once, with how many times it came."""
     return [f"{n} x {line}" if n > 1 else line for line, n in Counter(lines).items()]
+
+
+def worth_checking(parts: list[Made], whose: Callable[[Made, Doubt], object] | None = None) -> list[tuple[Made, Doubt, int]]:
+    """A plate's doubts, each with its object: copies tell theirs once, with how many they are. `whose` tells the
+    part one is on; without it, parts of one name are told apart by what is said of them, but for the area support covers,
+    which the slice makes a little different on each copy."""
+    whose = whose or (lambda made, doubt: (doubt.part, doubt.text.split(" cm²")[-1] if doubt.kind == "support" else doubt.text))
+    out: dict[tuple, list] = {}
+    for made in parts:
+        for doubt in made.doubts:
+            out.setdefault((made.name, whose(made, doubt), doubt.kind), [made, doubt, 0])[2] += 1
+    return [tuple(row) for row in out.values()]
+
+
+#: what a report says of its `?` lines
+QUICK = "is worth checking: a quick look, not a check"
+
+
+def doubt_lines(parts: list[Made]) -> list[str]:
+    """What is worth checking on a plate, a line each."""
+    return [f"{f'{times} x ' if times > 1 else ''}{made.name}: {doubt.text}" for made, doubt, times in worth_checking(parts)]
 
 
 def support_lines(made: Made, most: int = 4) -> list[str]:
@@ -1627,3 +1844,7 @@ def report(out: Path, project: Project, plates: list[Sliced]) -> None:
             print(f"    {line}")
         for line in counted(risk for made in p.parts for risk in made.risks):
             print(f"  ! {line}")
+        for line in doubt_lines(p.parts):
+            print(f"  ? {line}")
+    if any(made.doubts for p in plates for made in p.parts):
+        print(f"  ? {QUICK}")

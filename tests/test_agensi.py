@@ -5,6 +5,7 @@ import ast
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -281,6 +282,20 @@ def test_a_part_too_large_is_measured_against_the_bed(make, studio, parts):
 def alone(script, *args, cwd, stdin=None):
     """A script run with nothing of the repo to import: -I leaves out its folder, the current one and PYTHONPATH."""
     return subprocess.run([sys.executable, "-I", str(script), *args], cwd=cwd, input=stdin, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("version", ["3.9", "3.10", "3.11"])
+def test_the_scripts_are_written_for_the_oldest_python(package, version):
+    """Compiled by one itself: a newer one takes what it does not."""
+    asked = [[p] for p in (f"python{version}", "/usr/bin/python3") if shutil.which(p)]
+    old = next((p for [p] in asked if subprocess.run([p, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                                                     capture_output=True, text=True).stdout.strip() == version), None)
+    if not old:
+        pytest.skip(f"Python {version} is not installed")
+    files = [*package.rglob("*.py"), *(ROOT / "templates").glob("*.py"), *(ROOT / "scripts").glob("*.py")]
+    done = subprocess.run([old, "-c", "import sys; [compile(open(f, encoding='utf-8').read(), f, 'exec') for f in sys.argv[1:]]", *files],
+                          capture_output=True, text=True)
+    assert files and done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize("printer, name", [("P2S", "Bambu Lab P2S 0.4 nozzle"),

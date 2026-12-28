@@ -16,17 +16,18 @@ Turn STL files into a Bambu Studio project (.3mf) for your Bambu Lab printer, wi
 - Tells you the print time and filament weight, and the cost from your own prices
 - Warns of parts likely to warp, come loose or fall over, and says what to change
 - Writes a summary page you can open offline: each plate from above and in 3D, time, weight, cost, and every part's settings with the reason
+- Takes a quick look at each shape and marks places worth checking, such as a thin wall or a narrow neck
 - Shows how much support each part takes and which faces it touches
 - Picks material, walls, infill, supports and brim from what each part has to do
 - Reviews a 3MF before you print it and points out settings that look wrong
 
 ## Version
 
-1.3.1
+1.4.0
 
 ## Changelog
 
-Fixes a false "first layer too small to hold" warning on parts that stand well, and says what to change when 100% infill is asked with a pattern that cannot print it.
+The summary page is now a dashboard: totals and bars at the top, every part's settings in a table under the plates, and a sidebar that follows as you scroll when it fits the window. A quick look at each shape marks places worth checking on the parts themselves, and the page says which checks were not run. Warnings now stand out in red.
 
 ## Tags
 
@@ -48,7 +49,7 @@ Runs on the computer that has Bambu Studio. Tested on macOS; it also looks for B
 
 ## Known limitations
 
-Printed on a P2S with a 0.4 nozzle only; the other printers and nozzles are checked by slicing. The warnings follow published guidance and rules of thumb and do not promise a good print. Does not check whether parts fit together, thin walls, small gaps or small text, or pieces that may snap between layers. Does not design or repair shapes, and does not send prints to the printer.
+Printed on a P2S with a 0.4 nozzle only; the other printers and nozzles are checked by slicing. The warnings follow published guidance and rules of thumb and do not promise a good print. The quick look at thin walls, narrow gaps and necks is rough and measures nothing on the slice. Does not check whether parts fit together. Does not design or repair shapes, and does not send prints to the printer.
 
 ## Permissions
 

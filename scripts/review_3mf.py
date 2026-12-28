@@ -234,6 +234,10 @@ def show(r: dict) -> None:
                   f"{st['brim_width']}{'  own: ' + str(o['keys']) if o['keys'] else ''}")
         for line in b.counted(line for made in s.get("parts", []) for line in b.support_lines(made)):
             print(f"    {line}")
+        for line in b.doubt_lines(s.get("parts", [])):
+            print(f"  ? {line}")
+    if any(made.doubts for s in sl.values() for made in s["parts"]):
+        print(f"  ? {b.QUICK}")
     if not r["slice"]["ok"]:
         print(f"  does not slice: {r['slice']['why']}")
     for f in r["flags"]:

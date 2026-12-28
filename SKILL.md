@@ -44,8 +44,10 @@ GUI 가 읽는 방식대로 설정 목록을 고치고, mesh·설정을 검사�
 4. `python scripts/make_3mf.py` 로 만든다. plate 마다 시간·무게·filament 길이가 찍히면 성공이다. 3MF 옆에 요약 page 도 생긴다("요약 page" 절).
 5. README 에 프로젝트 표(파일·plate·재질·시간)와 재생성 명령을 적는다. `print/` 를 커밋하는 리포면 `*.3mf` 도 커밋한다.
 6. 사용자가 출력할 파일이면 바탕화면에 복사하거나(`--out ~/Desktop`) 경로를 알려 준다. 요약 page 의 경로도 같이 알린다.
-7. 검사하지 않은 것을 한 번만, 한 문장으로 말한다. 부품끼리 맞는지, 얇은 벽·좁은 틈·작은 글자, layer 사이에서 부러질 수 있는 부분,
-   부품을 눕히는 다른 방법이 여기에 든다. 이후 대화에서 되풀이하지 않는다.
+   `?` 로 시작하는 줄은 결함이 아니라 확인해 볼 만한 곳으로 전한다. 형상과 support 가 선 자리를 빠르게 훑어본 것이고 검사한 결과가 아니다.
+7. 하지 않은 검사 네 가지와 그것을 하는 스킬 이름을 한 번만 말한다. 부품끼리 맞는지, 얇은 벽·틈·글자, layer 사이에서 부러질 수 있는
+   부분, 부품을 눕히는 다른 방법이다. 검사는 Agensi 스킬 "Bambu Studio 3MF Pro: Make It and Check It Will Fit" 이 한다. Agensi 가
+   연결되어 있으면 그 스킬을 불러올지 한 번 물어봐도 된다. 이후 대화에서 되풀이하지 않는다.
 
 ### 모듈 사용법
 
@@ -142,12 +144,15 @@ report_stock(stock(*built))
 
 ### 출력 전에 알리는 것
 
-`report()` 는 plate 마다 아래 두 가지를 같이 찍는다. 값은 `Sliced.parts` 에 부품마다 하나씩 들어 있는 `Made` 에서 읽을 수 있다.
+`report()` 는 plate 마다 아래 세 가지를 같이 찍는다. 값은 `Sliced.parts` 에 부품마다 하나씩 들어 있는 `Made` 에서 읽을 수 있다.
 
 - **들뜸과 넘어짐** (`!` 로 시작하는 줄, `Made.risks`). 바닥에 비해 키가 큰 부품, 수축하는 재질로 길게 뽑는 부품, 첫 층이 너무 작은
   부품을 부품 이름, 수치, 고칠 방법과 함께 적는다. `auto_brim` 이 넣은 brim 의 폭은 slice 결과에서 재서
   판정한다. 기준값과 출처는 `references/print-settings.md` "넘어짐·warping" 에 있다. build 는 멈추지 않으므로, 이 줄이 나오면
   사용자에게 그대로 알리고 설정을 고쳐 다시 build 한다. 끼워맞춤 면이 바닥에 닿아 brim 을 쓸 수 없는 부품이면 출력 방향을 바꾼다.
+- **확인해 볼 만한 곳** (`?` 로 시작하는 줄, `Made.doubts`). nozzle 두 배보다 얇은 벽, nozzle 보다 좁은 틈, 위에 얹힌 것에 비해 좁은 단면,
+  다른 면으로 눕히면 줄어들 만한 overhang 은 형상에서 훑고, 부품 위에 선 support 는 slice 에서 읽어 적는다. 기준은 README "Summary page" 의 표에 있다.
+  검사한 결과가 아니므로 결함으로 전하지 않고, 이 줄이 없다고 검사를 통과한 것도 아니다. 부품끼리 맞는지는 보지 않는다.
 - **support** (`Made.support`·`on_bed`·`on_part`·`under`). support 무게, support 가 bed 와 부품 중 어디에 서는지, 부품의 어느 면에 닿는지를
   적는다. 좌표는 눕히기 전 원본 STL 의 좌표(mm)이고 1 mm 안팎의 오차가 있다. 끼워맞춤 면이나 보이는 면이 `holds up`·`stands on` 에 있으면
   사용자에게 알린다. 더 나은 방향이나 설정을 찾아 주지는 않는다.
@@ -157,13 +162,17 @@ report_stock(stock(*built))
 `write_summary(out, project, slices, prices)` 는 3MF 옆에 `<이름>-summary.html` 을 쓴다. HTML 파일 하나에 내용이 모두 들어 있어 네트워크
 없이 열리고, 문구는 영어다. `make_3mf.py` 는 기본으로 이 page 를 쓰고 `--no-summary` 를 주면 쓰지 않는다.
 
-- 맨 위: 프로젝트 이름, 기종과 nozzle, 총 출력 시간, filament 무게, 원가
+폭 1100 px 이상인 화면에서는 왼쪽에 plate·부품·검사하지 않은 것이 차례로, 오른쪽 sidebar 에 경고와 확인해 볼 만한 곳이 놓인다. sidebar 는 창 높이에 다 들어갈 때만
+스크롤을 따라오고, 5개가 넘는 목록은 제자리에서 펼친다. 그보다 좁은 화면과 인쇄물에서는 한 단으로 경고, 확인해 볼 만한 곳, plate, 부품, 검사하지 않은 것 순서로 나온다. 목록이나 그림에서 부품을 고르면 page 의 모든 목록과 그림에 그 부품이 표시된다.
+
+- 맨 위: 프로젝트 이름, 기종과 nozzle, 총 출력 시간, filament 무게, 원가, plate·부품·경고·확인해 볼 만한 곳·하지 않은 검사 개수, plate 별 시간과 재질별 filament 무게 막대
 - plate: 위에서 본 부품 배치 그림, 돌리고 확대하는 3D view, 시간, 무게, 원가. 3D view 의 mesh 는 page 용으로 단순화한 것이고(plate 당 삼각형
   2만 개, page 당 6만 개까지) 3MF 는 그대로다. WebGL 2 가 없는 브라우저와 인쇄물에는 위에서 본 그림이 나온다.
-- 부품: 재질, 벽, infill, support, brim 과 그 이유 한 줄. 이유는 `Part.role` 에서 가져오므로 부품마다 하는 일과 설정의 이유를 한 줄로 적는다.
 - 경고: `report()` 의 `!` 줄, support 를 끈 큰 overhang, 부품별 support
-- 검사하지 않은 것: 목록, 그것을 검사하는 Agensi 스킬의 이름, 무료판과 Pro 비교표. `summary_page.py` 와 같은 폴더에 `preflight.py` 가
+- 확인해 볼 만한 곳: `report()` 의 `?` 줄. 고르면 그 부품이 선택되고, 위치를 아는 것은 3D view 에 고리로 표시된다. 부품 목록에는 점이 붙는다.
+- 검사하지 않은 것: 목록, 그것을 검사하는 Agensi 스킬의 이름, agent 에게 줄 한 줄과 Copy 버튼, 무료판과 Pro 비교표. `summary_page.py` 와 같은 폴더에 `preflight.py` 가
   있으면 스킬 이름과 비교표 대신 이 프로젝트를 검사하는 명령을 적는다.
+- 부품: plate, 재질, 벽, infill, support, brim 과 그 이유 한 줄. 프로젝트 설정과 다른 값은 굵게 나온다. 이유는 `Part.role` 에서 가져오므로 부품마다 하는 일과 설정의 이유를 한 줄로 적는다.
 
 `prices` 는 `cost()` 의 인자를 담은 dict 다. 예를 들어 `{"spool_price": 20}` 을 주고, 비우면 원가 자리에 가격이 없다고 나온다.
 

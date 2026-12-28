@@ -521,6 +521,12 @@ def test_a_project_that_does_not_slice_is_still_checked(studio, parts, tmp_path,
     assert "no cost" not in capsys.readouterr().out
 
 
+def test_the_review_tells_what_is_worth_checking(studio, held_arm, capsys):
+    r.show(r.review(held_arm[2], studio))
+    told = capsys.readouterr().out
+    assert "  ? arm: support stands on the part" in told and f"  ? {b.QUICK}\n" in told
+
+
 def test_the_review_prices_a_project(studio, held_arm, monkeypatch, capsys):
     _, slices, out = held_arm
     monkeypatch.setattr("sys.argv", ["review_3mf.py", str(out), "--spool-price", f"{PLA}=20"])

@@ -41,8 +41,8 @@ left in English. The Python module and its docstrings are in English.
   small to hold. It weighs each part's support and says where it stands and which faces it touches, in the part's own
   coordinates. Given prices, it says what each plate and part costs. See [Before you print](#before-you-print).
 - **A summary page.** Beside each project goes one HTML file that opens offline: every plate drawn from above and in a
-  3D view to turn and zoom, its time, weight and cost, every part's settings with the reason, the warnings, and what was
-  not checked. See [Summary page](#summary-page).
+  3D view to turn and zoom, its time, weight and cost, every part's settings with the reason, the warnings, places
+  worth checking, and what was not checked. See [Summary page](#summary-page).
 - **Settings from what each part does.** Before any setting, each part gets a card: what it carries, how it is
   loaded, what mates with it (self-tapping screws, press-fit pockets, snaps, faces on the bed), and where it works
   (heat, outdoors, in the hand). Material, walls, infill, support, brim and orientation follow from the card.
@@ -151,7 +151,9 @@ A build's report, and a review, end each plate with what to look at:
     corners; glue the plate; keep the door and lid closed, the chamber at 40 °C or more
 ```
 
-These are read from the slice, so the brim is the one the studio really made. Faces are told to about a millimetre, in
+A line that starts with `?` is something worth checking, seen in a quick look at the shape or at where support stands ([Summary page](#summary-page)).
+
+The others are read from the slice, so the brim is the one the studio really made. Faces are told to about a millimetre, in
 the STL's coordinates; a review tells them in those of the file the project was made from. Where the limits come from,
 and which are our own judgement, is in `references/print-settings.md`.
 
@@ -182,9 +184,26 @@ leave it out and the page has no cost. `Part.role` is shown as the reason for a 
 page by default, `--no-summary` leaves it out. The page is one file with nothing to fetch, so it can be sent along with
 the `.3mf`.
 
+Under the head stand the totals, the time by plate and the filament by material. On a screen 1100 px wide or more, the warnings and what is worth
+checking stand in a sidebar, which stays in view while the page scrolls if the window is tall enough for all of it. A list of more than five opens in place.
+Under the plates come every part's settings and what was not checked. On a narrower screen, and on paper, the warnings and what is worth checking come first. Choosing a part in a
+list or a picture marks it in all of them.
+
 Each plate turns in 3D: drag it or press "3D", scroll or pinch to zoom, point at a part or tap it for its number and
 name. The meshes in the page are simplified copies, up to 20,000 triangles a plate and 60,000 a page, which keeps the page
 under about 1 MB; the `.3mf` is not touched. Without WebGL 2, and on paper, the page shows the drawing from above.
+
+**Worth checking** holds what a quick look at each shape finds, the `?` lines of the report. Each names what was seen and
+where, marks it in the 3D view where the place is known, and is no finding: the shapes were not measured against the slice, and
+where support stands on a part is read from the slice, not whether that face has to fit.
+
+| Seen | When |
+|---|---|
+| Thin place | a wall under two nozzle widths, over a millimetre or so |
+| Narrow gap | a gap under one nozzle width |
+| Narrow section | under 1 cm², a third of a section above it with 3 times its side standing on it, or of one below it with 8 times |
+| Support on the part | support stands on one of its faces |
+| Another side down | 1 cm² or more of faces turned down, a tenth of the surface or support of a fifth of the weight, and another side to stand on with half of that or less |
 
 A build does not check whether the parts fit together, and the page says so. That is what the Pro edition adds:
 
@@ -194,6 +213,7 @@ A build does not check whether the parts fit together, and the page says so. Tha
 | Settings chosen from what each part does | Yes | Yes |
 | Print time, filament weight and cost | Yes | Yes |
 | Warnings of parts that may lift, warp or fall over | Yes | Yes |
+| Quick look for places worth checking | Yes | Yes |
 | Support of each part: weight and the faces it touches | Yes | Yes |
 | Review of an existing 3MF | Yes | Yes |
 | Summary page with a 3D view of each plate | Yes | Yes |

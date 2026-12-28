@@ -7,8 +7,11 @@
 
 The page holds everything it shows and fetches nothing. Its numbers are those of the slices `build` returns, its
 drawings the parts where the written project has them: from above, and in a 3D view to turn, whose meshes are made
-lighter to keep the page small. `prices` are the arguments of `bambu3mf.cost`; without them the page has no cost. It ends with what a build does not check. Where `preflight.py` lies beside this
-file, it tells how to run it on the project.
+lighter to keep the page small. `prices` are the arguments of `bambu3mf.cost`; without them the page has no cost.
+On a wide screen the warnings and what a quick look finds worth checking stand beside the plates, and stay in view when
+they fit the window; on a narrow one and in print they come first. The parts' settings and what a build does not check
+follow the plates. The page names the skill that runs the other checks, or, where `preflight.py` lies beside this file,
+tells how to run it on the project.
 """
 from __future__ import annotations
 
@@ -29,12 +32,18 @@ import bambu3mf as b
 # the check of what a build leaves out, when it lies beside this file
 PREFLIGHT = "preflight.py"
 PRO = "Bambu Studio 3MF Pro: Make It and Check It Will Fit"
-UNCHECKED = ("Whether the parts fit together", "Thin walls, small gaps and small text",
-             "Pieces that may snap between layers", "Other ways to lay each part")
+# what to tell the agent to have them checked
+ASK = 'Check this project with the Agensi skill "Bambu Studio 3MF Pro".'
+UNCHECKED = ("Fit", "Thin walls, gaps and text", "Weak across the layers", "Other ways to lay each part")
+# the last line of what is worth checking, without the check beside this file and with it
+#: what looks into something worth checking, without and with the check beside this file; and into support on a part
+MEASURED = ("Pro measures this on the slice and marks the spot.", "Run the check below to measure this.")
+FITS = ("Pro checks whether the parts fit together.", "Run the check below to see whether the parts fit together.")
 # what each edition does: the feature, and whether the free one has it (Pro has them all)
 FEATURES = (("Bambu Studio project from STL files", True), ("Settings chosen from what each part does", True),
             ("Print time, filament weight and cost", True),
             ("Warnings of parts that may lift, warp or fall over", True),
+            ("Quick look for places worth checking", True),
             ("Support of each part: weight and the faces it touches", True), ("Review of an existing 3MF", True),
             ("Summary page with a 3D view of each plate", True), ("Check that the parts fit together", False),
             ("Check of thin walls, small gaps and small text", False),
@@ -47,75 +56,175 @@ OPEN_FACES = 1.0
 # triangles of the 3D views: what the page holds for a plate and for all of them, and what a plate draws with its copies
 PLATE_FACES, PAGE_FACES, DRAWN_FACES = 20_000, 60_000, 120_000
 STYLE = """
-:root { --paper:#f4fbf7; --surface:#fff; --quiet:#e9f8f0; --ink:#0f2019; --soft:#4b6157; --line:#cfe5da; --accent:#0d7a52; color-scheme:light; }
+:root { --paper:#f4fbf7; --surface:#fff; --ink:#0f2019; --soft:#4b6157; --line:#cfe5da; --accent:#0d7a52; --warn:#b3261e; --doubt:#966000; --edge:max(24px,calc(50vw - 840px)); color-scheme:light; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--surface); color:var(--ink); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow-wrap:anywhere; }
-header, section { padding:36px max(24px,calc(50vw - 540px)); }
-header { background:var(--paper); border-bottom:1px solid var(--line); }
-section + section { border-top:1px solid var(--line); }
-h1 { margin:0; font-size:32px; line-height:1.2; font-weight:650; letter-spacing:-.01em; text-wrap:balance; }
-h2 { margin:0 0 20px; font-size:20px; line-height:1.3; font-weight:650; }
-h3 { margin:0; font-size:16px; font-weight:650; }
-p { margin:0; } ul { margin:0; padding:0; list-style:none; }
-.soft, small { color:var(--soft); } small { font-size:14px; }
-.name { display:flex; align-items:center; gap:16px; } .name p { margin-top:2px; }
-.icon { flex:none; width:56px; height:56px; border-radius:22%; background:linear-gradient(#38c486,#10855a); print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-.totals { display:flex; flex-wrap:wrap; gap:20px 56px; margin:28px 0 0; }
-.totals dt { color:var(--soft); font-size:14px; } .totals dd { margin:0; font-size:26px; line-height:1.3; font-weight:600; font-variant-numeric:tabular-nums; }
-.totals small { display:block; font-weight:400; }
-.plates { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr)); gap:40px 32px; }
-figure { margin:0; } .view { position:relative; margin-bottom:14px; } .view svg { display:block; width:100%; height:auto; }
-.plates.one figure { display:grid; grid-template-columns:minmax(0,580px) minmax(0,1fr); gap:0 40px; align-items:start; } .plates.one { display:block; }
+body { margin:0; background:var(--surface); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow-wrap:anywhere; }
+h1 { margin:0; font-size:24px; line-height:1.25; font-weight:650; letter-spacing:-.01em; text-wrap:balance; }
+h2 { margin:0 0 14px; font-size:18px; line-height:1.3; font-weight:650; }
+h3 { margin:0; font-size:16px; line-height:1.35; font-weight:650; }
+p, dl, dd { margin:0; } ul { margin:0; padding:0; list-style:none; } a { color:inherit; }
+.soft, small { color:var(--soft); } small { font-size:13px; }
+.bad { color:var(--warn); } .maybe { color:var(--doubt); } .good { color:var(--accent); }
+.dot { display:inline-block; width:8px; height:8px; margin-left:6px; border-radius:50%; background:var(--doubt); vertical-align:1px; }
+.pro { display:inline-block; padding:1px 6px; border-radius:8px; background:var(--ink); color:#fff; font-size:10px; line-height:14px; font-weight:700; letter-spacing:.06em; vertical-align:1px; }
+.swatch { display:inline-block; flex:none; width:12px; height:12px; margin-right:6px; border:1px solid var(--soft); border-radius:3px; vertical-align:-1px; } .swatch, .bar, .icon, .dot, .pro, .panel > header { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+/* the head, the figures, and where time and filament go */
+header { padding:20px var(--edge); background:var(--paper); border-bottom:1px solid var(--line); }
+.name { display:flex; align-items:center; gap:14px; } .icon { flex:none; width:46px; height:46px; border-radius:22%; background:linear-gradient(#38c486,#10855a); }
+.glance { padding:0 var(--edge); border-bottom:1px solid var(--line); }
+.totals { display:grid; grid-template-columns:1.45fr 1.15fr repeat(6,1fr); border-bottom:1px solid var(--line); }
+.totals > div { padding:18px 20px 16px; border-left:1px solid var(--line); } .totals > div:first-child { padding-left:0; border-left:0; }
+.totals dt { color:var(--soft); font-size:13px; } .totals dd { font-size:32px; line-height:1.25; font-weight:600; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.totals .pro { margin-left:6px; } .totals small { display:block; font-size:12px; line-height:1.4; font-weight:400; letter-spacing:0; } .totals a { display:block; text-decoration:none; } .totals a:hover { text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:5px; }
+.shares { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 32px; padding:18px 0 20px; } .shares h2 { margin-bottom:8px; font-size:13px; font-weight:400; color:var(--soft); }
+.bar { display:flex; gap:2px; height:24px; border-radius:5px; overflow:hidden; } .bar > * { flex-basis:0; min-width:3px; } .bar a:hover { filter:brightness(1.12); }
+.bar span { border:1px solid var(--soft); } .bar span:first-child { border-radius:5px 0 0 5px; } .bar span:last-child { border-radius:0 5px 5px 0; } .bar span:only-child { border-radius:5px; }
+.s0 { background:#0d7a52; } .s1 { background:#7cc3a5; } .s2 { background:#3f9d79; } .s3 { background:#b3dfcb; } a .swatch { border-color:transparent; }
+.keys { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:8px; font-size:13px; } .keys :is(a,div) { display:flex; align-items:center; min-height:26px; text-decoration:none; } .keys b { margin-left:8px; font-weight:600; font-variant-numeric:tabular-nums; } .keys a:hover span { text-decoration:underline; }
+/* the plates */
+section { padding:28px 0; } main { padding:0 var(--edge); } .board { min-width:0; } .board section { border-top:1px solid var(--line); container-type:inline-size; } #parts, #unchecked { scroll-margin-top:0; }
+.plates { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:36px 24px; }
+figure { margin:0; min-width:0; container-type:inline-size; scroll-margin-top:20px; } .view { position:relative; } .view svg { display:block; width:100%; height:auto; }
+figcaption { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px 12px; align-items:center; min-height:30px; margin-bottom:10px; }
+.numbers { display:flex; gap:10px; font-size:13px; white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums; }
+.ways { display:flex; border:1px solid var(--accent); border-radius:7px; overflow:hidden; } .ways[hidden], .tip[hidden] { display:none; }
+.ways button { min-height:28px; padding:0 9px; border:0; background:var(--surface); color:var(--accent); font:inherit; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; }
+.ways button[aria-pressed=true] { background:var(--accent); color:#fff; } .ways button:focus-visible { outline-offset:-4px; outline-color:currentColor; }
+@container (max-width:424px) { figcaption { grid-template-columns:minmax(0,1fr) auto; } .ways { grid-column:1 / -1; justify-self:start; } }
+.plates.one { display:block; } .plates.one figure { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:0 28px; align-items:start; } .one figcaption { grid-column:1 / -1; }
 .view canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; } .view canvas:active { cursor:grabbing; }
 .view:not(.solid) canvas, .view.solid svg { visibility:hidden; } .view.ready svg { cursor:grab; }
-.tip { position:absolute; left:0; top:0; max-width:70%; padding:4px 9px; border-radius:6px; background:var(--ink); color:#fff; font-size:14px; pointer-events:none; } .tip b { margin-right:7px; }
-.ways { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin-bottom:16px; } .ways[hidden], .tip[hidden] { display:none; }
-.ways div { display:flex; border:1px solid var(--accent); border-radius:7px; overflow:hidden; }
-.ways button { min-width:92px; min-height:34px; padding:0 14px; border:0; background:var(--surface); color:var(--accent); font:inherit; font-size:14px; font-weight:600; white-space:nowrap; cursor:pointer; }
-.ways button[aria-pressed=true] { background:var(--accent); color:#fff; } .ways button:focus-visible { outline-offset:-4px; outline-color:currentColor; }
+.hint { position:absolute; left:2px; bottom:2px; z-index:1; padding:1px 6px; border-radius:4px; background:var(--surface); font-size:12px; pointer-events:none; } .view:not(.solid) .hint { display:none; }
+.tip { position:absolute; left:0; top:0; z-index:2; max-width:70%; padding:4px 9px; border-radius:6px; background:var(--ink); color:#fff; font-size:14px; pointer-events:none; } .tip b { margin-right:7px; }
 .bed { fill:var(--paper); stroke:#acdfc5; } .grid { stroke:#cdeedd; } .front { fill:var(--soft); }
-.part { fill-rule:evenodd; stroke:var(--ink); stroke-linejoin:round; }
+.part { fill-rule:evenodd; stroke:var(--ink); stroke-linejoin:round; } .part.lit { stroke:var(--accent); stroke-width:2.6; paint-order:stroke; }
 .no { fill:var(--ink); stroke:#fff; paint-order:stroke; stroke-linejoin:round; font-weight:650; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
-.numbers { margin:2px 0 10px; font-variant-numeric:tabular-nums; }
-.on li { display:flex; gap:10px; margin:0 -8px; padding:2px 8px; border-radius:5px; font-size:14px; } .on b { min-width:1.4em; color:var(--accent); font-variant-numeric:tabular-nums; } .on .lit { background:#cdeedd; } .on .lit b { color:var(--ink); }
-table { width:100%; border-collapse:collapse; font-size:15px; } th { text-align:left; font-weight:600; }
-thead th { color:var(--soft); font-size:14px; padding:0 16px 8px 0; white-space:nowrap; }
-tbody th, td { padding:14px 16px 14px 0; border-top:1px solid var(--line); vertical-align:top; } th:last-child, td:last-child { padding-right:0; }
-.parts tbody th { width:36%; } .parts tbody th small { display:block; font-weight:400; } .parts .n { color:var(--accent); font-variant-numeric:tabular-nums; }
-.swatch { display:inline-block; width:12px; height:12px; margin-right:7px; border:1px solid var(--soft); border-radius:3px; vertical-align:-1px; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-.risks li { display:grid; grid-template-columns:22px 1fr; gap:12px; max-width:80ch; } .risks li + li { margin-top:14px; }
-.risks svg { width:22px; height:22px; margin-top:1px; color:var(--accent); }
-.support { margin-top:28px; max-width:80ch; } .support h3 { margin-bottom:6px; } .support li { border-top:1px solid var(--line); padding:10px 0; font-size:15px; }
-summary { cursor:pointer; min-height:28px; } summary::marker { color:var(--accent); } details p { font-size:14px; color:var(--soft); padding-left:18px; }
-:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-.unchecked { background:var(--quiet); color:var(--soft); font-size:15px; } .unchecked h2 { color:var(--ink); font-size:16px; margin-bottom:10px; }
-.unchecked ul { padding-left:18px; list-style:disc; margin-bottom:12px; } .unchecked li::marker { color:var(--accent); } .unchecked details { margin-top:14px; } .unchecked table { max-width:640px; margin-top:8px; font-size:14px; }
-.unchecked tbody th, .unchecked td { font-weight:400; padding-top:7px; padding-bottom:7px; border-color:#acdfc5; } .unchecked :is(td,thead th:not(:first-child)) { width:64px; }
-code { display:block; margin-top:8px; padding:10px 12px; background:var(--surface); color:var(--ink); border:1px solid #acdfc5; border-radius:6px; font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
-@media (max-width:760px) { header, section { padding:26px 20px; } h1 { font-size:26px; } .totals { gap:16px 36px; } .totals dd { font-size:22px; }
-  .icon { width:48px; height:48px; } .plates.one figure { display:block; } .ways button { min-height:44px; }
-  .parts thead { display:none; } .parts, .parts tbody { display:block; } .parts tr { display:block; border-top:1px solid var(--line); padding:14px 0; } .parts tbody th, .parts td { display:block; width:auto; border:0; padding:0; }
-  .parts tbody th { margin-bottom:8px; } .parts td { display:grid; grid-template-columns:84px 1fr; font-size:15px; } .parts td::before { content:attr(data-label); color:var(--soft); } }
-@media (pointer:coarse) { .view:not(.solid) + .ways small { visibility:hidden; } }
-@media print { .ways, .tip, .view canvas { display:none; } .view.solid svg { visibility:visible; } figure { break-inside:avoid; } }
+.on { display:flex; flex-wrap:wrap; gap:2px 4px; margin:8px -8px 0; } .one .on { display:block; margin-top:0; }
+.on li { display:flex; gap:7px; padding:2px 8px; border-radius:5px; font-size:14px; } .on b { color:var(--accent); font-variant-numeric:tabular-nums; } .lit { background:#cdeedd; } .lit :is(b,.n) { color:var(--ink); }
+.pick { display:block; width:100%; min-height:24px; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; } .on .pick { display:flex; gap:7px; align-items:center; }
+.live :is(.on li,.parts tbody,.doubts li,.part) { cursor:pointer; } :is(li,tbody):has(.pick[aria-pressed=true]) { outline:1px solid var(--accent); outline-offset:-1px; }
+/* what to act on, and the parts */
+aside section + section { border-top:1px solid var(--line); }
+.short li:nth-child(n+6) { display:none; } .more { min-height:32px; margin-top:8px; padding:0; border:0; background:none; color:var(--accent); font:inherit; font-size:14px; font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.risks li { display:grid; grid-template-columns:20px minmax(0,1fr); gap:0 10px; max-width:80ch; } .risks li + li { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.risks svg { width:20px; height:20px; margin-top:1px; color:var(--warn); } .risks :is(h3,p) { grid-column:2; } .risks h3 { grid-row:1; font-size:15px; line-height:1.5; }
+.risks .cause::first-letter { text-transform:uppercase; } .risks .with { color:var(--soft); font-size:13px; } .risks .fix { margin-top:4px; font-size:14px; } .fix b { margin-right:4px; font-weight:650; }
+.support { margin-top:16px; padding-top:10px; max-width:80ch; border-top:1px solid var(--line); } .support li { padding:6px 0 6px 18px; font-size:14px; } .support li p { color:var(--soft); font-size:13px; }
+summary { cursor:pointer; min-height:28px; } summary::marker { color:var(--accent); }
+table { width:100%; border-collapse:collapse; font-size:13px; overflow-wrap:break-word; } tbody th { overflow-wrap:anywhere; } th { text-align:left; font-weight:600; }
+thead th { padding:0 8px 6px 0; color:var(--soft); font-size:12px; font-weight:400; white-space:nowrap; } th:last-child, td:last-child { padding-right:0; }
+.parts tbody { border-top:1px solid var(--line); } .parts tr > * { padding-right:8px; } .parts tbody :is(th,td) { padding-top:8px; padding-bottom:0; padding-left:0; vertical-align:top; } .parts td { color:var(--soft); font-variant-numeric:tabular-nums; } .parts td:nth-child(3) { color:var(--ink); white-space:nowrap; }
+/* the reason in a column of its own, or on a second line where that leaves it no room */
+.parts :is(th,td).why { display:none; } @container (min-width:870px) { .parts :is(th,td).why { display:table-cell; } .parts tr.why { display:none; } .parts tbody tr:first-child > * { padding-bottom:8px; } .parts td.why { width:28%; } }
+.parts td small { color:inherit; font-size:12px; font-weight:400; } .parts .pick { min-height:0; } .parts .own { color:var(--ink); font-weight:650; } .parts tr.why td { padding-top:0; padding-bottom:9px; font-size:13px; line-height:1.4; } .parts .n { margin-right:3px; color:var(--accent); font-variant-numeric:tabular-nums; } .parts .lit .n { color:var(--ink); }
+.parts :is(thead,tbody) tr > :first-child { padding-left:8px; } .parts :is(th:last-child,td:last-child) { padding-right:8px; } .parts { width:calc(100% + 16px); margin:0 -8px; }
+.key { margin:-8px 0 12px; } .key b { color:var(--ink); font-weight:650; }
+code span { white-space:nowrap; } .doubts li.lit { border-radius:6px; background:#cdeedd; box-shadow:0 0 0 6px #cdeedd; } .doubts svg { color:var(--doubt); } .doubts .pick { font:inherit; } .look { margin-bottom:12px; color:var(--soft); font-size:13px; }
+/* what was not checked, set off, and what does */
+.panel { border:1px solid var(--ink); border-radius:10px; overflow:hidden; background:var(--paper); }
+.panel > header { display:flex; align-items:center; gap:12px; padding:14px 16px; background:var(--ink); color:#fff; border:0; } .panel header h2 { margin:0; font-size:17px; text-wrap:balance; } .panel header svg { flex:none; width:44px; height:44px; }
+.panel > div { padding:14px 16px 16px; } .panel .lead { margin-bottom:10px; } .panel .skill { margin-bottom:10px; font-size:16px; text-wrap:balance; } .panel .what { display:inline-block; min-height:24px; margin-top:10px; color:var(--accent); font-size:14px; font-weight:600; text-underline-offset:3px; }
+.checks { display:grid; gap:0 28px; margin-bottom:20px; } .checks li { padding:12px 0; border-top:1px solid var(--line); } .checks h3 { font-size:15px; } .checks p, .adds { color:var(--soft); font-size:13px; }
+@container (min-width:480px) { .checks { grid-template-columns:repeat(2,minmax(0,1fr)); } } @container (min-width:840px) { .checks { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+.pro-pair { display:grid; gap:24px 40px; align-items:start; } @container (min-width:760px) { .pro-pair { grid-template-columns:minmax(0,720px) minmax(260px,340px); } }
+.pro-pair .skill { font-size:20px; line-height:1.25; text-wrap:balance; } .adds { margin:4px 0 14px; } .run { max-width:720px; }
+.ask { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; } .ask code { flex:1 1 230px; margin:0; user-select:all; }
+.copy { flex:none; min-width:84px; min-height:44px; padding:0 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; font:600 14px/1 inherit; font-family:inherit; cursor:pointer; } .copy:hover { background:#0a6342; }
+.versus :is(tbody th,td) { padding:5px 8px 5px 0; border-top:1px solid var(--line); font-weight:400; } .versus :is(td,thead th:not(:first-child)) { width:52px; padding-right:0; text-align:center; } .versus td svg { width:16px; height:16px; vertical-align:-3px; color:var(--accent); } .versus td .none { color:var(--soft); }
+code { display:block; margin-top:8px; padding:10px 12px; background:var(--surface); color:var(--ink); border:1px solid #acdfc5; border-radius:6px; font:13px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+@media (max-width:1359px) { .totals { grid-template-columns:repeat(4,1fr); } .totals > div:nth-child(4n+1) { padding-left:0; border-left:0; } .totals > div:nth-child(n+5) { border-top:1px solid var(--line); } }
+/* on a phone a part is a few lines: its name, its settings one after another, and the reason */
+@media (max-width:760px) { :root { --edge:20px; } section { padding:24px 0; } .shares { grid-template-columns:minmax(0,1fr); }
+  .totals { grid-template-columns:repeat(2,1fr); } .totals > div { padding:12px 16px; } .totals > div:nth-child(n) { padding-left:16px; border-left:1px solid var(--line); } .totals > div:nth-child(odd) { padding-left:0; border-left:0; } .totals > div:nth-child(n+3) { border-top:1px solid var(--line); } .totals dd { font-size:26px; }
+  .plates.one figure { display:block; } .one .on { margin-top:8px; } .ways button, .pick, .parts .pick { min-height:44px; } .ways button { padding:0 16px; } .keys :is(a,div) { min-height:32px; }
+  .parts thead { display:none; } .parts, .parts tbody { display:block; } .parts tbody { padding:10px 8px; } .parts tr { display:flex; flex-wrap:wrap; gap:0 14px; }
+  .parts tbody tr:nth-child(n) > :nth-child(n) { padding:0; } .parts :is(tbody th,tr.why td) { flex:0 0 100%; } .parts td[data-label]::before { content:attr(data-label) " "; color:var(--soft); font-weight:400; } .parts td:nth-child(3)::before { content:none; } }
+/* what to act on stands beside the rest, a line in the middle of the gap between, and stays where the window holds it all */
+@media screen and (min-width:1100px) { :root { --gap:clamp(20px,1.9vw,28px); } main { display:grid; grid-template-columns:minmax(0,1fr) clamp(400px,33.4vw,520px); }
+  .board { grid-area:1 / 1; padding:0 var(--gap) 48px 0; border-right:1px solid var(--line); } .board section:first-child { padding-top:24px; border-top:0; }
+  aside { grid-area:1 / 2; align-self:start; padding:12px 0 8px var(--gap); } aside.stays { position:sticky; top:0; } aside section { padding:12px 0; } aside h2 { margin-bottom:8px; } aside #warnings h2, aside #doubts h2 { font-size:17px; }
+  aside .risks { font-size:14px; line-height:1.4; } aside .risks h3 { font-size:14px; line-height:1.45; } aside .risks li + li { margin-top:8px; padding-top:8px; } aside .risks .fix { margin-top:2px; } aside :is(.look,.risks .with) { font-size:12.5px; } aside .look { margin-bottom:8px; }
+  aside .support { margin-top:8px; padding-top:6px; font-size:14px; } aside summary { min-height:24px; } aside .panel > header { padding:9px 14px; } aside .panel header svg { width:38px; height:38px; } aside .panel header h2 { font-size:16px; } aside .panel > div { padding:10px 14px 10px; } aside .panel .skill { margin-bottom:8px; font-size:15px; } aside .panel code { padding:7px 10px; font-size:12.5px; } aside .panel .what { margin-top:6px; } }
+@media (prefers-reduced-motion:no-preference) { html { scroll-behavior:smooth; } }
+@media (pointer:coarse) { .keys :is(a,div) { min-height:32px; } }
+@media print { .short li { display:grid !important; } .copy, .more, .ways, .tip, .hint, .view canvas { display:none !important; } .view.solid svg { visibility:visible; } figure, .parts tbody, .risks li, .checks li { break-inside:avoid; } .support::details-content { content-visibility:visible; } }
 """
 # the skill's icon; its ground is the style's, and each face has the middle of its tints
 ICON = ('<svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path fill="#e6f7ee" d="M116 301 256 373V419L116 347Z'
         'M116 233 256 305V351L116 279ZM116 165 256 237V283L116 211Z"/><path fill="#c4e9d6" d="M256 373 396 301V347L256 419Z'
         'M256 305 396 233V279L256 351ZM256 237 396 165V211L256 283Z"/><path fill="#f4fbf7" d="M256 93 396 165 256 237 116 165Z"/></svg>')
-WAYS = ('<div class="ways" hidden><div role="group" aria-label="View"><button type="button" aria-pressed="true">From above</button>'
-        '<button type="button" aria-pressed="false">3D</button></div><small>Drag to turn, scroll or pinch to zoom</small></div>')
+WAYS = ('<div class="ways" role="group" aria-label="View" hidden><button type="button" aria-pressed="true">From above</button>'
+        '<button type="button" aria-pressed="false">3D</button></div>')
+HINT = '<small class="hint">Drag to turn, scroll or pinch to zoom</small>'
 # the 3D views: one WebGL picture, drawn for the plate in use and copied to its canvas
 VIEW = """
 (() => {
+/* a part chosen in a list or a picture is marked in all of them; `over` is the one under the mouse in a 3D view */
+const rows = [...document.querySelectorAll(".on li, .parts tbody"), ...document.querySelectorAll(".doubts li")], aside = document.querySelector("aside"), pictures = [];
+const numberOf = row => +row.querySelector("b, .n").textContent, still = matchMedia("(prefers-reduced-motion: reduce)"), wide = matchMedia("(min-width: 1100px)");
+let chosen = null, over = null;
+for (const row of rows) {
+  const button = document.createElement("button"), place = row.querySelector("th, h3") || row;
+  button.type = "button"; button.className = "pick"; button.setAttribute("aria-pressed", false);
+  button.append(...place.childNodes); place.prepend(button);
+}
+function mark() {
+  for (const row of rows) { const n = numberOf(row); row.classList.toggle("lit", n === chosen || n === over); row.querySelector(".pick").setAttribute("aria-pressed", n === chosen); }
+  document.querySelectorAll("[data-n]").forEach(part => part.classList.toggle("lit", +part.dataset.n === chosen));
+}
+function choose(n, from) {
+  chosen = n === chosen ? null : n; pictures.forEach(picture => picture(from)); mark();
+  /* on a wide page a part chosen in a list brings its plate into view; one chosen in a plate leaves the page where it is */
+  if (chosen === null || !wide.matches || from.closest("figure")) return;
+  const behavior = still.matches ? "auto" : "smooth", there = rows.filter(row => numberOf(row) === n);
+  const figures = there.map(row => row.closest("figure")).filter(Boolean);
+  const seen = figures.some(f => { const box = f.querySelector(".view").getBoundingClientRect(); return Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) > box.height / 2; });
+  if (!seen) figures[0].scrollIntoView({ block: "start", behavior });
+}
+document.addEventListener("click", e => {
+  const row = e.target.closest(".on li, .parts tbody, .doubts li");
+  if (row) { if (e.target.closest(".pick") || getSelection().isCollapsed) choose(numberOf(row), row); return; }
+  /* a picture's clicks may go to its canvas, and so does a drag that ends elsewhere */
+  const part = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-n]");
+  if (part && e.target.closest(".view")?.contains(part)) choose(+part.dataset.n, part);
+});
+document.body.classList.add("live");
+document.querySelectorAll(".copy").forEach(button => {
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    const text = button.parentNode.querySelector("code"); let done = true;
+    try { await navigator.clipboard.writeText(text.textContent); }
+    catch { /* not allowed here: the text is left selected, to copy by hand */
+      getSelection().selectAllChildren(text); try { done = document.execCommand("copy"); } catch { done = false; } }
+    button.textContent = done ? "Copied" : "Selected"; setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+});
+/* the sidebar stays in view while the window holds all of it, and goes with the page when not. One that grew too tall under
+   the reader's hand keeps its place in the window: the page goes to it */
+function fit(grown) {
+  const top = aside.getBoundingClientRect().top;
+  aside.classList.toggle("stays", aside.offsetHeight <= innerHeight);
+  const by = aside.getBoundingClientRect().top - top;
+  if (grown && by < 0) scrollBy({ top: by, behavior: "instant" });
+}
+aside.querySelectorAll(".risks").forEach(list => {
+  const many = list.children.length, more = document.createElement("button");
+  if (many <= 5) return;
+  const tell = () => { const short = list.classList.contains("short"); more.textContent = short ? `Show all ${many}` : "Show the first 5"; more.setAttribute("aria-expanded", !short); };
+  more.type = "button"; more.className = "more"; list.classList.add("short"); list.after(more); tell();
+  more.addEventListener("click", () => { list.classList.toggle("short"); tell(); fit(true); });
+});
+aside.addEventListener("toggle", () => fit(true), true); addEventListener("resize", () => fit(false)); fit(false);
+
 const D = JSON.parse(document.getElementById("solids").textContent), [W, H] = D.bed;
-const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { antialias: true });
+const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { antialias: true, stencil: true });
 if (!gl) return;
 const program = gl.createProgram();
-for (const [kind, text] of [[gl.VERTEX_SHADER, `in vec3 a; uniform vec3 size, at, T, X, Y, Z; uniform vec4 S; out vec3 w;
-  void main() { w = a * size + at; vec3 q = w - T; gl_Position = vec4(dot(X, q) * S.x, dot(Y, q) * S.y, -dot(Z, q) * S.z - S.w, 1.); }`],
-  [gl.FRAGMENT_SHADER, `in vec3 w; uniform vec3 X, Y, Z, c; uniform float lit; out vec4 o;
-  void main() { vec3 n = normalize(cross(dFdx(w), dFdy(w)));
+for (const [kind, text] of [[gl.VERTEX_SHADER, `in vec3 a; uniform vec3 size, at, T, X, Y, Z; uniform vec4 S; uniform vec2 off; uniform float flat_; out vec3 w;
+  void main() { w = a * size + at; if (flat_ > 0.) w = vec3(w.xy + w.z * vec2(.3, .16), 0.); vec3 q = w - T; gl_Position = vec4(dot(X, q) * S.x, dot(Y, q) * S.y, -dot(Z, q) * S.z - S.w, 1.) + vec4(off, 0., 0.); }`],
+  [gl.FRAGMENT_SHADER, `in vec3 w; uniform vec3 X, Y, Z, c; uniform float lit, flat_; out vec4 o;
+  void main() { if (flat_ > 0. && (w.x < 0. || w.y < 0. || w.x > ${W.toFixed(2)} || w.y > ${H.toFixed(2)})) discard; vec3 n = normalize(cross(dFdx(w), dFdy(w)));
     float l = .54 + .28 * max(n.z, 0.) + .28 * max(dot(n, normalize(Z + .5 * Y - .9 * X)), 0.);
     o = vec4(lit > 0. ? min(c * l + .04, 1.) : c, 1.); }`]]) {
   const shader = gl.createShader(kind);
@@ -124,11 +233,11 @@ for (const [kind, text] of [[gl.VERTEX_SHADER, `in vec3 a; uniform vec3 size, at
 gl.bindAttribLocation(program, 0, "a"); gl.linkProgram(program);
 if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
 gl.useProgram(program); gl.enable(gl.DEPTH_TEST);
-const U = Object.fromEntries(["size", "at", "T", "X", "Y", "Z", "S", "c", "lit"].map(k => [k, gl.getUniformLocation(program, k)]));
+const U = Object.fromEntries(["size", "at", "T", "X", "Y", "Z", "S", "c", "lit", "off", "flat_"].map(k => [k, gl.getUniformLocation(program, k)]));
 const numbers = text => new Uint16Array(Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).buffer);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], along = (p, v, k) => p.map((x, i) => x + v[i] * k);
 const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
-const INK = [.06, .125, .1], GREEN = [.05, .48, .32], PAPER = [.957, .984, .969], GRID = [.76, .89, .82];
+const INK = [.06, .125, .1], GREEN = [.05, .48, .32], BED = [.88, .935, .905], SHADE = [.76, .835, .795], GRID = [.76, .87, .81], DOUBT = "#c47a00", WHITE = [1, 1, 1];
 
 /* the edges where two faces meet at more than 30 degrees, and the open ones */
 function creases(v, t, size) {
@@ -160,13 +269,14 @@ const lines = [0, 0, 0, W, 0, 0, W, H, 0, 0, H, 0];
 for (let x = 50; x < W; x += 50) lines.push(x, 0, 0, x, H, 0);
 for (let y = 50; y < H; y += 50) lines.push(0, y, 0, W, y, 0);
 const pairs = [0, 1, 1, 2, 2, 3, 3, 0]; for (let i = 4; i < lines.length / 3; i++) pairs.push(i);
-const [bed, grid] = held(new Float32Array(lines), new Uint16Array([0, 1, 2, 0, 2, 3]), new Uint16Array(pairs));
+const [grid] = held(new Float32Array(lines), new Uint16Array(pairs));
+const [bed] = held(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1]),
+  new Uint16Array([4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]));
 const shape = s => { if (!s.faces) { const v = numbers(s.v), t = numbers(s.t); [s.faces, s.edges] = held(v, t, creases(v, t, s.size)); } return s; };
 const put = (kind, [array, count], size, at, c, lit) => {
   gl.uniform3fv(U.size, size); gl.uniform3fv(U.at, at); gl.uniform3fv(U.c, c); gl.uniform1f(U.lit, lit);
   gl.bindVertexArray(array); gl.drawElements(kind, count, gl.UNSIGNED_SHORT, 0);
 };
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const target = gl.createFramebuffer(), colours = gl.createRenderbuffer(), depths = gl.createRenderbuffer(), views = [];
 let sized = "";
 
@@ -176,35 +286,56 @@ document.querySelectorAll(".view").forEach((view, index) => {
   const mixed = c => { pen.fillStyle = c.length === 9 && c[0] === "#" ? c.slice(0, 7) : c; return [1, 3, 5].map(i => parseInt(pen.fillStyle.slice(i, i + 2), 16) / 255); };
   const solids = D.plates[index].map(([s, x, y, z, number, colour]) => ({ s, at: [x, y, z], number, colour: mixed(colour) }));
   const top = Math.max(...solids.map(o => o.at[2] + D.shapes[o.s].size[2])), middle = [W / 2, H / 2, top / 2];
-  const tip = view.appendChild(document.createElement("div")), ways = view.nextElementSibling, [above, solid] = ways.querySelectorAll("button");
-  const rows = view.closest("figure").querySelectorAll(".on li");
+  const tip = view.appendChild(document.createElement("div")), ways = view.closest("figure").querySelector(".ways"), [above, solid] = ways.querySelectorAll("button");
+  const list = [...view.closest("figure").querySelectorAll(".on li")];
   tip.className = "tip"; tip.hidden = true;
   face.tabIndex = 0; face.setAttribute("role", "img");
   face.setAttribute("aria-label", view.querySelector("svg").getAttribute("aria-label").replace("from above", "in 3D. Arrow keys turn it, plus and minus zoom."));
-  let yaw = 0, pitch = Math.PI / 2, zoom = 1, at = middle, lit = null, wait = 0, flight = 0, hover = 0;
+  let yaw = 0, pitch = Math.PI / 2, zoom = 1, at = middle, lit = null, wait = 0, flight = 0, way = null, hover = 0;
 
-  function frame() {
-    const [s, c, u, v] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
+  function frame(yaw_ = yaw, pitch_ = pitch, zoom_ = zoom) {
+    const [s, c, u, v] = [Math.sin(yaw_), Math.cos(yaw_), Math.sin(pitch_), Math.cos(pitch_)];
     const X = [c, s, 0], Y = [-u * s, u * c, v], Z = [v * s, -v * c, u], half = [W / 2, H / 2, top / 2].map(Math.abs);
     const reach = way => dot(way.map(Math.abs), half), w = face.clientWidth, h = face.clientHeight;
-    return { X, Y, Z, w, h, scale: zoom * .47 * Math.min(w / reach(X), h / (reach(Y) + W / 25)) };
+    return { X, Y, Z, w, h, scale: zoom_ * .47 * Math.min(w / reach(X), h / (reach(Y) + W / 25)) };
+  }
+  /* the zoom and the middle that fill the picture with the parts, turned so */
+  function close(yaw_, pitch_) {
+    const { X, Y, Z, w, h, scale } = frame(yaw_, pitch_, 1), corners = [];
+    for (const o of solids) for (let k = 0; k < 8; k++) corners.push(along(o.at.map((x, i) => x + (k >> i & 1) * D.shapes[o.s].size[i]), middle, -1));
+    const [x, y] = [X, Y].map(v => { const all = corners.map(c => dot(v, c)); return [Math.min(...all), Math.max(...all)]; });
+    const fill = Math.min(w / (x[1] - x[0]), h / (y[1] - y[0])) * .8 / scale;
+    return [Math.max(1, Math.min(6, fill)), level(along(along(middle, X, (x[0] + x[1]) / 2), Y, (y[0] + y[1]) / 2), Z)];
   }
   function paint(ids) {
     const { X, Y, Z, w, h, scale } = frame();
-    gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     for (const [k, v] of Object.entries({ T: at, X, Y, Z })) gl.uniform3fv(U[k], v);
     const S = [2 * scale / w, 2 * scale / h, .4 / Math.hypot(W, H, top)];
-    gl.uniform4f(U.S, ...S, 0); put(gl.TRIANGLES, bed, [1, 1, 1], [0, 0, -.1], ids ? [0, 0, 0] : PAPER, 0);
+    gl.uniform4f(U.S, ...S, 0); put(gl.TRIANGLES, bed, [W, H, 4], [0, 0, -4.05], ids ? [0, 0, 0] : BED, ids ? 0 : 1);
     solids.forEach((o, i) => { const s = shape(D.shapes[o.s]);
-      put(gl.TRIANGLES, s.faces, s.size, o.at, ids ? [(i + 1 & 255) / 255, (i + 1 >> 8) / 255, 0] : i === lit ? mix(o.colour, [.22, .77, .53], .45) : o.colour, ids ? 0 : 1); });
+      put(gl.TRIANGLES, s.faces, s.size, o.at, ids ? [(i + 1 & 255) / 255, (i + 1 >> 8) / 255, 0] : o.colour, ids ? 0 : 1); });
     if (ids) return;
+    /* the shadow on the bed */
+    gl.uniform1f(U.flat_, 1); solids.forEach(o => put(gl.TRIANGLES, D.shapes[o.s].faces, D.shapes[o.s].size, o.at, SHADE, 0)); gl.uniform1f(U.flat_, 0);
     gl.uniform4f(U.S, ...S, 1e-4); put(gl.LINES, grid, [1, 1, 1], [0, 0, 0], GRID, 0);
     solids.forEach((o, i) => { const s = D.shapes[o.s], dark = dot(o.colour, [.3, .59, .11]) < .3;
-      put(gl.LINES, s.edges, s.size, o.at, i === lit ? GREEN : mix(o.colour, dark ? [1, 1, 1] : INK, dark ? .4 : .62), 0); });
+      put(gl.LINES, s.edges, s.size, o.at, mix(o.colour, dark ? [1, 1, 1] : INK, dark ? .4 : .62), 0); });
+    /* a line round what is marked, over all that stands before it: green, and white next to the part */
+    const marked = solids.filter((o, i) => i === lit || o.number === chosen);
+    if (!marked.length) return;
+    const each = c => marked.forEach(o => put(gl.TRIANGLES, D.shapes[o.s].faces, D.shapes[o.s].size, o.at, c, 0));
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.STENCIL_TEST); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    gl.stencilFunc(gl.ALWAYS, 1, 1); gl.colorMask(false, false, false, false); each(INK); gl.colorMask(true, true, true, true);
+    gl.stencilFunc(gl.NOTEQUAL, 1, 1); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    for (const [wide, c] of [[4, GREEN], [1.5, WHITE]]) for (let k = 0; k < 12; k++) {
+      gl.uniform2f(U.off, 2 * wide * Math.cos(k * Math.PI / 6) / w, 2 * wide * Math.sin(k * Math.PI / 6) / h); each(c);
+    }
+    gl.uniform2f(U.off, 0, 0); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST);
   }
   function size() {
     const r = Math.min(devicePixelRatio || 1, 2), w = Math.max(1, Math.round(face.clientWidth * r)), h = Math.max(1, Math.round(face.clientHeight * r));
-    for (const c of [canvas, face]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    for (const c of [canvas, face]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; if (c === face) draw(); }
     return r;
   }
   function draw() {
@@ -213,7 +344,18 @@ document.querySelectorAll(".view").forEach((view, index) => {
       const r = size(), { X, Y, w, h, scale } = frame(), front = along([W / 2, -W / 14, 0], at, -1);
       paint(false); pen.clearRect(0, 0, face.width, face.height); pen.drawImage(canvas, 0, 0);
       pen.setTransform(r, 0, 0, r, 0, 0); pen.font = "13px system-ui,sans-serif"; pen.textAlign = "center"; pen.textBaseline = "middle"; pen.fillStyle = "#4b6157";
-      pen.fillText("Front", w / 2 + dot(X, front) * scale, h / 2 - dot(Y, front) * scale); pen.setTransform(1, 0, 0, 1, 0, 0);
+      const x = w / 2 + dot(X, front) * scale, y = h / 2 - dot(Y, front) * scale;
+      if (x > 18 && x < w - 18 && y > 8 && y < h - 8) pen.fillText("Front", x, y);
+      /* what is worth checking and where: a ring round a spot, a band round a section */
+      for (const [n, mx, my, mz, across] of D.marks[index]) {
+        const flat = across > 0, wide = flat ? across + 2 : 11 / scale; pen.beginPath();
+        for (let k = 0; k < 48; k++) {
+          const a = k * Math.PI / 24, u = wide * Math.cos(a), v = wide * Math.sin(a), q = along([mx, my, mz], at, -1), p = flat ? [q[0] + u, q[1] + v, q[2]] : along(along(q, X, u), Y, v);
+          pen.lineTo(w / 2 + dot(X, p) * scale, h / 2 - dot(Y, p) * scale);
+        }
+        pen.closePath(); for (const [line, c] of [[n === chosen ? 7 : 5, "#fff"], [n === chosen ? 4 : 2.5, DOUBT]]) { pen.lineWidth = line; pen.strokeStyle = c; pen.stroke(); }
+      }
+      pen.setTransform(1, 0, 0, 1, 0, 0);
     });
   }
   function under(x, y) {
@@ -230,9 +372,9 @@ document.querySelectorAll(".view").forEach((view, index) => {
   }
   function point(i, x, y) {
     if (i !== lit) { lit = i; draw(); }
-    const row = i === null ? null : [...rows].find(r => +r.firstChild.textContent === solids[i].number);
-    rows.forEach(r => r.classList.toggle("lit", r === row)); tip.hidden = !row;
-    if (row) { tip.innerHTML = row.innerHTML;
+    const n = i === null ? null : solids[i].number; if (n !== over) { over = n; mark(); }
+    tip.hidden = n === null;
+    if (n !== null) { tip.innerHTML = list.find(row => numberOf(row) === n).firstChild.innerHTML;
       tip.style.transform = `translate(${Math.max(0, Math.min(x + 12, face.clientWidth - tip.offsetWidth))}px,${Math.max(0, y - tip.offsetHeight - 10)}px)`; }
   }
   /* closer to what lies under a point of the picture, and back out to the whole bed */
@@ -240,26 +382,28 @@ document.querySelectorAll(".view").forEach((view, index) => {
     const { X, Y, Z, w, h, scale } = frame(), next = Math.max(1, Math.min(30, zoom * k)), by = 1 / scale - zoom / next / scale;
     if (next > zoom) at = level(along(along(at, X, (x - w / 2) * by), Y, (h / 2 - y) * by), Z);
     else if (zoom > 1) at = mix(middle, at, (next - 1) / (zoom - 1));
-    zoom = next; point(null); draw();
+    cancelAnimationFrame(flight); zoom = next; point(null); draw();
   }
   /* the point turned about: at half the height of the parts, over the bed */
   function level(p, Z) {
     const q = Z[2] > .2 ? along(p, Z, (middle[2] - p[2]) / Z[2]) : p;
     return [Math.max(0, Math.min(W, q[0])), Math.max(0, Math.min(H, q[1])), Math.max(0, Math.min(top, q[2]))];
   }
-  function turn(dx, dy) { cancelAnimationFrame(flight); yaw -= dx * .008; pitch = Math.max(.06, Math.min(Math.PI / 2, pitch + dy * .008)); point(null); draw(); }
+  function turn(dx, dy) { way = null; yaw -= dx * .008; pitch = Math.max(.06, Math.min(Math.PI / 2, pitch + dy * .008)); point(null); draw(); }
   function show(on) {
     view.classList.toggle("solid", on); above.setAttribute("aria-pressed", !on); solid.setAttribute("aria-pressed", on);
     cancelAnimationFrame(flight); point(null); if (on) draw(); else { yaw = 0; pitch = Math.PI / 2; zoom = 1; at = middle; }
   }
-  function lean() {
-    const from = [yaw, pitch], start = performance.now(), last = still.matches ? 0 : 450;
-    const step = now => { const k = last ? Math.max(0, Math.min(1, (now - start) / last)) : 1;
-      [yaw, pitch] = mix(from, [-.6, .65], k * k * (3 - 2 * k)); draw(); if (k < 1) flight = requestAnimationFrame(step); };
+  /* closer to the parts, and to an angle from the side unless a drag gives its own */
+  function lean(to) {
+    const from = [yaw, pitch], start = performance.now(), last = still.matches ? 0 : 450; way = to;
+    const step = now => { const k = last ? Math.max(0, Math.min(1, (now - start) / last)) : 1, part = k * k * (3 - 2 * k), [near, there] = close(...(way || [yaw, pitch]));
+      if (way) [yaw, pitch] = mix(from, way, part);
+      zoom = 1 + (near - 1) * part; at = mix(middle, there, part); draw(); if (k < 1) flight = requestAnimationFrame(step); };
     step(start);
   }
   above.onclick = () => show(false);
-  solid.onclick = () => { if (!view.classList.contains("solid")) { show(true); lean(); } face.focus({ preventScroll: true }); };
+  solid.onclick = () => { if (!view.classList.contains("solid")) { show(true); lean([-.6, .65]); } face.focus({ preventScroll: true }); };
 
   const down = new Map(); let moved = 0;
   const where = e => { const box = face.getBoundingClientRect(); return [e.clientX - box.left, e.clientY - box.top]; };
@@ -276,7 +420,7 @@ document.querySelectorAll(".view").forEach((view, index) => {
     const dx = now[0] - old[0], dy = now[1] - old[1];
     if (down.size === 1 && moved + Math.hypot(dx, dy) < 5) return;
     moved += Math.hypot(dx, dy);
-    if (!view.classList.contains("solid")) { show(true); face.focus({ preventScroll: true }); }
+    if (!view.classList.contains("solid")) { show(true); lean(null); face.focus({ preventScroll: true }); }
     if (down.size === 1) turn(dx, dy);
     else {
       const other = [...down].find(([id]) => id !== e.pointerId)[1], far = p => Math.hypot(p[0] - other[0], p[1] - other[1]);
@@ -285,7 +429,10 @@ document.querySelectorAll(".view").forEach((view, index) => {
     }
     down.set(e.pointerId, now);
   });
-  const up = e => { if (!down.delete(e.pointerId) || moved || e.type !== "pointerup" || !view.classList.contains("solid")) return; const p = where(e); point(under(...p), ...p); };
+  const up = e => { if (!down.delete(e.pointerId) || moved || e.type !== "pointerup" || !view.classList.contains("solid")) return; const p = where(e), i = under(...p); point(i, ...p);
+    if (i !== null || chosen !== null) choose(i === null ? null : solids[i].number, face);
+    /* a finger leaves nothing under it */
+    if (chosen === null && e.pointerType !== "mouse") point(null); };
   face.addEventListener("pointerup", up); face.addEventListener("pointercancel", up);
   view.addEventListener("pointerleave", e => { cancelAnimationFrame(hover); if (e.pointerType === "mouse" && !down.size) point(null); });
   face.addEventListener("wheel", e => { if (document.activeElement !== face) return; e.preventDefault(); nearer(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), ...where(e)); }, { passive: false });
@@ -295,14 +442,33 @@ document.querySelectorAll(".view").forEach((view, index) => {
     e.preventDefault(); if (way) turn(...way); else nearer(k, face.clientWidth / 2, face.clientHeight / 2);
   });
   new ResizeObserver(draw).observe(face);
-  view.classList.add("ready"); ways.hidden = false; views.push({ view, ways, show });
+  view.classList.add("ready"); ways.hidden = false; views.push({ view, ways, show }); pictures.push(from => { if (from !== face) point(null);
+    /* what is worth checking is marked in 3D */
+    if (chosen !== null && from.closest(".doubts") && !view.classList.contains("solid") && solids.some(o => o.number === chosen)) { show(true); lean([-.6, .65]); }
+    draw(); });
 });
-canvas.addEventListener("webglcontextlost", () => views.forEach(({ view, ways, show }) => { show(false); view.replaceWith(view.querySelector("svg")); ways.hidden = true; }));
+canvas.addEventListener("webglcontextlost", () => views.forEach(({ view, ways, show }) => { show(false); ways.hidden = true;
+  const plain = document.createElement("div"); plain.className = "view"; plain.append(view.querySelector("svg")); view.replaceWith(plain); }));
 })();
 """
 WARNING = ('<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" '
            'aria-label="Warning"><path fill="currentColor" stroke="currentColor" d="M12 3 1.8 21h20.4L12 3Z"/>'
            '<path stroke="#fff" d="M12 10v5M12 17.8v.2"/></svg>')
+
+
+DOUBT = ('<svg viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" '
+         'aria-label="Worth checking"><circle cx="12" cy="12" r="11" fill="currentColor"/>'
+         '<path fill="none" stroke="#fff" d="M8.8 9.2a3.2 3.2 0 1 1 4.6 2.9c-1 .5-1.4 1.1-1.4 2.1M12 17.6v.1"/></svg>')
+DOT = '<i class="dot" role="img" aria-label="Worth checking" title="Worth checking"></i>'
+PILL = '<span class="pro">PRO</span>'
+# the skill's icon with the word on it
+PRO_ICON = ('<svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#1fa06d"/>'
+            + ICON.split(">", 1)[1].removesuffix("</svg>") +
+            '<rect x="196" y="352" width="300" height="136" rx="68" fill="#0f2019" stroke="#fff" stroke-width="14"/>'
+            '<text x="346" y="454" text-anchor="middle" font-family="system-ui,sans-serif" font-size="96" font-weight="800" '
+            'letter-spacing="6" fill="#fff">PRO</text></svg>')
+COPY = '<button type="button" class="copy" aria-live="polite" hidden>Copy</button>'
+HAS = '<svg viewBox="0 0 16 16" role="img" aria-label="Yes"><path fill="none" stroke="currentColor" stroke-width="2.2" d="m3 8.5 3.4 3.4L13 4.6"/></svg>'
 
 
 @dataclass
@@ -314,6 +480,9 @@ class Row:
     #: grams of support of the object of each copy, and whether that object has other parts too
     support: list[float] = field(default_factory=list)
     shared: bool = False
+    #: the plates it is on
+    plates: list[str] = field(default_factory=list)
+    doubtful: bool = False
 
 
 def alike(part: b.Part) -> tuple:
@@ -397,7 +566,7 @@ def drawing(name: str, solids: list[tuple[b.Solid, int]], colours: list[str], ar
         d = "".join("M" + "L".join(f"{x - corner[0]:.1f} {depth - (y - corner[1]):.1f}" for x, y in loop) + "Z"
                     for loop in loops)
         colour = colours[solid.filament - 1]
-        out.append(f'<path class="part" d="{d}" fill="{html.escape(colour)}" stroke-width="{line * 1.5:g}">'
+        out.append(f'<path class="part" d="{d}" fill="{html.escape(colour)}" stroke-width="{line * 1.5:g}" data-n="{number}">'
                    f"<title>{html.escape(solid.name)}</title></path>")
         numbers.append(f'<text class="no" x="{inside[0] - corner[0]:.1f}" y="{depth - (inside[1] - corner[1]):.1f}" '
                        f'font-size="{text:g}" stroke-width="{text / 4:g}">{number}</text>')
@@ -522,8 +691,10 @@ def packed(numbers: np.ndarray) -> str:
     return base64.urlsafe_b64encode(numbers.astype("<u2").tobytes()).decode()
 
 
-def views(plates: list[list[tuple[b.Solid, int]]], colours: list[str], area: np.ndarray) -> str:
-    """The 3D views' data as JSON: the bed, the shapes, and for each plate its solids by shape, place, number and colour."""
+def views(plates: list[list[tuple[b.Solid, int]]], colours: list[str], area: np.ndarray,
+          marks: list[list[list[float]]] | None = None) -> str:
+    """The 3D views' data as JSON: the bed, the shapes, and for each plate its solids by shape, place, number and colour,
+    and its `marks`: the number of a part, a place on it on the bed, and half the width of the section there or 0."""
     shapes: list[Shape] = []
     there, uses = [], []
     for solids in plates:
@@ -543,7 +714,8 @@ def views(plates: list[list[tuple[b.Solid, int]]], colours: list[str], area: np.
         faces = lighter(shape.points / 65535 * shape.size, shape.faces, most)
         used, faces = np.unique(faces, return_inverse=True)
         held.append({"size": [round(float(v), 3) for v in shape.size], "v": packed(shape.points[used]), "t": packed(faces)})
-    data = {"bed": [float(v) for v in np.ptp(area, axis=0)], "shapes": held, "plates": there}
+    data = {"bed": [float(v) for v in np.ptp(area, axis=0)], "shapes": held, "plates": there,
+            "marks": marks or [[] for _ in plates]}
     # a name of the project cannot end the script
     return json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
 
@@ -579,50 +751,134 @@ def supported(row: Row, on: bool, kind: str) -> str:
         return "Off"
     if not any(row.support):
         return "On, none needed"
-    grams = f"{sum(row.support) / len(row.support):.1f} g"
-    return (f"{'Tree' if kind.startswith('tree') else 'Normal'}, {grams}{' each' if row.count > 1 else ''}"
-            f"{' for the whole object' if row.shared else ''}")
+    grams = f"{sum(row.support) / len(row.support):.1f}\u00a0g"
+    return (f"{'Tree' if kind.startswith('tree') else 'Normal'} <small>{grams}{' each' if row.count > 1 else ''}"
+            f"{' for the whole object' if row.shared else ''}</small>")
 
 
 def part_row(row: Row, cfg: dict) -> str:
-    """A part's line in the list, its settings as it prints: its own over the project's."""
-    def setting(key: str) -> str:
-        value = row.part.params.get(key, cfg.get(key, ""))
+    """A part's lines in the list: its settings as it prints, those marked that differ from the project's, and the reason."""
+    def of(value) -> str:
         return str(value[0] if isinstance(value, list) and value else value)
 
-    brim = BRIMS.get(setting("brim_type"), setting("brim_type"))
+    def setting(key: str) -> str:
+        return of(row.part.params.get(key, cfg.get(key, "")))
+
+    brim = html.escape(BRIMS.get(setting("brim_type"), setting("brim_type")))
     if setting("brim_type") in ("outer_only", "inner_only", "outer_and_inner"):
-        brim += f", {float(setting('brim_width') or 0):g} mm"
+        brim += f" <small>{float(setting('brim_width') or 0):g}\u00a0mm</small>"
     n = row.part.filament - 1
-    cells = {"Material": f'<i class="swatch" style="background:{html.escape(cfg["filament_colour"][n])}"></i>'
-                         + html.escape(cfg["filament_settings_id"][n].split(" @")[0]),
-             "Walls": html.escape(setting("wall_loops")),
-             "Infill": html.escape(f"{setting('sparse_infill_density')} {setting('sparse_infill_pattern')}"),
-             "Support": supported(row, setting("enable_support") == "1", setting("support_type")),
-             "Brim": html.escape(brim)}
-    copies = f" × {row.count}" if row.count > 1 else ""
-    return (f'<tr><th scope="row"><span class="n">{row.number}</span> {html.escape(row.part.label)}{copies}'
-            f"<small>{html.escape(row.part.role) or 'No reason noted'}</small></th>"
-            + "".join(f'<td data-label="{k}"><span>{v}</span></td>' for k, v in cells.items()) + "</tr>")
+    material = cfg["filament_settings_id"][n].split(" @")[0]
+    cells = {"Plate": (html.escape(", ".join(dict.fromkeys(row.plates))), ()),
+             "Material": (f'<i class="swatch" style="background:{html.escape(cfg["filament_colour"][n])}"></i>'
+                          + html.escape(material), ()),
+             "Walls": (html.escape(setting("wall_loops")), ("wall_loops",)),
+             "Infill": (html.escape(f"{setting('sparse_infill_density')} {setting('sparse_infill_pattern')}"),
+                        ("sparse_infill_density", "sparse_infill_pattern")),
+             "Support": (supported(row, setting("enable_support") == "1", setting("support_type")),
+                         ("enable_support", "support_type")),
+             "Brim": (brim, ("brim_type", "brim_width"))}
+    copies = f" ×\u00a0{row.count}" if row.count > 1 else ""
+    told = "".join(f'<td data-label="{k}"{own}><span>{v}</span></td>' for k, (v, keys) in cells.items()
+                   for own in [' class="own"' if any(setting(key) != of(cfg.get(key, "")) for key in keys) else ""])
+    # a long name parts at its underscores
+    label = html.escape(row.part.label).replace("_", "_<wbr>")
+    reason = html.escape(row.part.role) or "No reason noted"
+    return (f'<tbody><tr><th scope="row"><span class="n">{row.number}</span> {label}{copies}{DOT if row.doubtful else ""}</th>{told}'
+            f'<td class="why">{reason}</td></tr><tr class="why"><td colspan="8">{reason}</td></tr></tbody>')
+
+
+def warning(where: str, name: str, text: str, times: int) -> str:
+    """A warning as an item: whose it is, what may happen, the numbers, and what to change. One that does not come apart
+    so is told whole."""
+    title = f"{where}{f'{times} x ' if times > 1 else ''}{name}"
+    apart = re.fullmatch(r"(.+?)(?:\. (?=(?:Set|Lay|Glue|Keep) )|: (?=look at ))(.+)", text)
+    cause, change = apart.groups() if apart else (text, "")
+    numbers, cause = cause.rpartition(": ")[::2] if apart else ("", cause)
+    return (f'<li>{WARNING}<h3>{html.escape(title)}</h3><p class="cause">{html.escape(cause)}</p>'
+            + (f'<p class="with">{html.escape(numbers)}</p>' if numbers else "")
+            + (f'<p class="fix"><b>Change:</b> {html.escape(change[0].lower() + change[1:])}</p>' if change else "") + "</li>")
+
+
+def shares(plates: list[b.Sliced], cfg: dict) -> str:
+    """Where the time and the filament go: a bar of each, its segments as wide as what they stand for."""
+    # shares of a hundred: a bar whose segments grow by less than 1 in all is not filled
+    whole = sum(plate.minutes for plate in plates) or 1
+    times, keys = [], []
+    for i, plate in enumerate(plates):
+        shade, to, name = f"s{i % 4}", f"#plate-{i + 1}", html.escape(f"Plate {plate.plate}")
+        times.append(f'<a class="{shade}" href="{to}" style="flex-grow:{100 * plate.minutes / whole:.3f}" tabindex="-1" '
+                     f'title="{name}: {duration(plate.minutes)}"></a>')
+        keys.append(f'<li><a href="{to}"><i class="swatch {shade}"></i><span>{name}</span><b>{duration(plate.minutes)}</b></a></li>')
+    used: Counter = Counter()
+    for plate in plates:
+        used.update(plate.weights)
+    grams, names = [], []
+    for n, weight in sorted(used.items()):
+        colour, name = html.escape(cfg["filament_colour"][n - 1]), html.escape(cfg["filament_settings_id"][n - 1].split(" @")[0])
+        grams.append(f'<span style="flex-grow:{100 * weight / (sum(used.values()) or 1):.3f};background:{colour}" title="{name}: {weight:.1f} g"></span>')
+        names.append(f'<li><div><i class="swatch" style="background:{colour}"></i><span>{name}</span><b>{weight:.1f} g</b></div></li>')
+    return (f'<div class="shares"><div><h2>Time by plate</h2><div class="bar time" aria-hidden="true">{"".join(times)}</div>'
+            f'<ul class="keys">{"".join(keys)}</ul></div><div><h2>Filament by material</h2>'
+            f'<div class="bar grams" aria-hidden="true">{"".join(grams)}</div><ul class="keys">{"".join(names)}</ul></div></div>')
+
+
+def doubt_item(where: str, name: str, number: int, doubt: b.Doubt, times: int, checker: bool) -> str:
+    """Something worth checking as an item: whose it is, what was seen, and what measures it."""
+    title = f"{html.escape(where)}<span class=\"n\" hidden>{number}</span>{f'{times} x ' if times > 1 else ''}{html.escape(name)}"
+    looks = (FITS if doubt.kind == "support" else MEASURED)[checker]
+    return (f'<li>{DOUBT}<h3>{title}</h3><p class="cause">{html.escape(doubt.text[0].upper() + doubt.text[1:])}</p>'
+            f'<p class="with">{looks}</p></li>')
 
 
 def compared() -> str:
     """The free edition beside Pro, as a table."""
-    rows = "".join(f'<tr><th scope="row">{name}</th><td>{"Yes" if free else "No"}</td><td>Yes</td></tr>'
-                   for name, free in FEATURES)
-    return ('<table><thead><tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Pro</th></tr></thead>'
+    rows = "".join(f'<tr><th scope="row">{name}</th><td>{HAS if free else none}</td><td>{HAS}</td></tr>'
+                   for none in ['<span class="none">No</span>'] for name, free in FEATURES)
+    return ('<table class="versus"><thead><tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Pro</th></tr></thead>'
             f"<tbody>{rows}</tbody></table>")
 
 
-def unchecked(out: Path) -> str:
-    """What a build does not check, and what does."""
-    left = "<ul>" + "".join(f"<li>{what}</li>" for what in UNCHECKED) + "</ul>"
-    if Path(__file__).resolve().with_name(PREFLIGHT).is_file():
-        return (f'<section class="unchecked"><h2>Not checked yet</h2>{left}<p>Check them on this project with {PREFLIGHT}, '
-                "giving the STL files of the parts in their assembled places. Write each file with its folder:</p>"
-                f"<code>python3 {PREFLIGHT} {html.escape(shlex.quote(out.name))} --assembled part.stl other_part.stl</code></section>")
-    return (f'<section class="unchecked"><h2>Not checked here</h2>{left}<p>These are checked by the Agensi skill '
-            f"“{PRO}”.</p><details><summary>Free and Pro compared</summary>{compared()}</details></section>")
+def has_check() -> bool:
+    return Path(__file__).resolve().with_name(PREFLIGHT).is_file()
+
+
+def many(n: int, what: str) -> str:
+    return f"{n} {what}{'' if n == 1 else 's'}"
+
+
+def asked(out: Path) -> str:
+    """What has the checks run, to copy: the command where the check is there, or the line for an agent."""
+    line = (f"python3 {PREFLIGHT} {html.escape(shlex.quote(out.name))} <span>--assembled</span> part.stl other_part.stl"
+            if has_check() else html.escape(ASK, quote=False))
+    return f'<div class="ask"><code>{line}</code>{COPY}</div>'
+
+
+def card(out: Path, doubts: int) -> str:
+    """The checks not run, in short, for beside the plates."""
+    left = f"{len(UNCHECKED)} checks not run"
+    lead = f"{many(doubts, 'place')} worth checking on this project, {left}" if doubts else f"{left} on this project"
+    if has_check():
+        head, name, link = "<h2>Next: run the check</h2>", f'<p class="lead"><b>{lead}</b></p>', "What it checks"
+    else:
+        head, name, link = f"{PRO_ICON}<h2>{lead}</h2>", f'<h3 class="skill">{PRO}</h3>', "What Pro checks"
+    return (f'<section id="next"><div class="panel"><header>{head}</header><div>{name}{asked(out)}'
+            f'<a class="what" href="#unchecked">{link}</a></div></div></section>')
+
+
+def unchecked(out: Path, parts: int, different: int, plates: int, nozzle: str) -> str:
+    """What a build does not check, told of this project, and what does."""
+    told = (f"{many(parts, 'part')} on {many(plates, 'plate')}, " +
+            ("none checked against its neighbours" if parts > 1 else "not checked against what it goes with"),
+            f"Not measured against the {html.escape(nozzle)} mm nozzle", "Not measured on the slice",
+            f"{many(different, 'different part')}, no other side compared on the slice")
+    rows = '<ul class="checks">' + "".join(f"<li><h3>{name}</h3><p>{line}</p></li>" for name, line in zip(UNCHECKED, told)) + "</ul>"
+    if has_check():
+        return (f'<section id="unchecked"><h2>Next: run the check</h2>{rows}<div class="run"><p class="adds">Give the STL files of '
+                f"the parts in their assembled places, each with its folder:</p>{asked(out)}</div></section>")
+    return (f'<section id="unchecked"><h2>Not checked on this project</h2>{rows}<div class="pro-pair">{compared()}<div>'
+            f'<h3 class="skill">{PRO}</h3><p class="adds">Everything this skill does, plus these checks and a report that marks '
+            f"each finding in 3D. To run it, give your agent this line:</p>{asked(out)}</div></div></section>")
 
 
 def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: dict | None = None) -> str:
@@ -630,52 +886,73 @@ def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: 
     cfg, there = placed(out)
     costs = b.cost((project, plates), **prices) if prices else []
     rows: dict[tuple, Row] = {}
-    figures, risks, support, shown = [], [], [], []
+    figures, risks, support, shown, held_grams = [], [], [], [], 0.0
+    checker, doubts, marks = has_check(), [], []
     for i, (plate, objects) in enumerate(zip(plates, there)):
         where = f"Plate {plate.plate}: " if len(plates) > 1 else ""
         solids, on = [], Counter()
-        found, held = [], []
+        found, held, numbers_of, spots = [], [], {}, []
         for made, (own, parts) in zip(plate.parts, objects):
             for solid in parts:
                 # the studio keeps the name of the file it was sent
                 part = project.plates[i].parts[int(re.search(r"_(\d+)\.stl$", solid.source).group(1)) - 1]
                 row = rows.setdefault(alike(part), Row(part, len(rows) + 1))
                 row.count += 1
+                row.plates.append(plate.plate)
                 row.support.append(sum(made.support.values()))
                 row.shared = row.shared or len(parts) > 1
                 solids.append((solid, row.number))
                 on[row.number, part.label] += 1
-            found += made.risks
+                numbers_of.setdefault(id(made), []).append(row)
+            least = np.concatenate([s.tris for s in parts]).min((0, 1)) - [*bed_area(cfg).min(0), 0.0]
+            for doubt in made.doubts:
+                row = numbers_of[id(made)][doubt.part]
+                row.doubtful = True
+                if doubt.at:
+                    spots.append([row.number, *(round(float(v), 2) for v in least + doubt.at), doubt.across])
+            found += [(made.name, risk.removeprefix(f"{made.name}: ")) for risk in made.risks]
+            held_grams += sum(made.support.values())
             open_faces = b.overhang([s.tris for s in parts])
             if str(own.get("enable_support", cfg.get("enable_support"))) == "0" and open_faces > OPEN_FACES:
-                found.append(f"{made.name}: support off over {open_faces:.1f} cm² of faces turned down: look at them "
-                             "in the preview, or set enable_support 1")
+                found.append((made.name, f"support off over {open_faces:.1f} cm² of faces turned down: look at them "
+                                         "in the preview, or set enable_support 1"))
             held.append("\n".join(b.support_lines(made)))
-        risks += [where + line for line in b.counted(found)]
+        risks += [warning(where, *of, times) for of, times in Counter(found).items()]
         support += [where + text for text in b.counted(filter(None, held))]
+        doubts += [doubt_item(where, made.name, numbers_of[id(made)][doubt.part].number, doubt, times, checker)
+                   # copies are of the same parts: one that also stands in an object of several has another shape there
+                   for made, doubt, times in b.worth_checking(
+                       plate.parts, lambda made, doubt: (doubt.part, *(row.number for row in numbers_of[id(made)])))]
+        marks.append(spots)
+        doubtful = {row.number for made in plate.parts for doubt in made.doubts for row in [numbers_of[id(made)][doubt.part]]}
         numbers = [duration(plate.minutes), f"{plate.grams:.1f} g"] + ([f"cost {costs[i].total:.2f}"] if costs else [])
         shown.append(solids)
-        figures.append(f'<figure><div><div class="view">{drawing(plate.plate, solids, cfg["filament_colour"], bed_area(cfg))}'
-                       f"</div>{WAYS}</div><figcaption>"
-                       f'<h3>Plate {html.escape(plate.plate)}</h3><p class="numbers">{" · ".join(numbers)}</p><ul class="on">'
-                       + "".join(f"<li><b>{n}</b>{html.escape(name)}{f' × {c}' if c > 1 else ''}</li>"
-                                 for (n, name), c in sorted(on.items())) + "</ul></figcaption></figure>")
+        figures.append(f'<figure id="plate-{i + 1}"><figcaption><h3>Plate {html.escape(plate.plate)}</h3><p class="numbers">'
+                       + "".join(f"<span>{number}</span>" for number in numbers) + f"</p>{WAYS}</figcaption>"
+                       f'<div class="view">{drawing(plate.plate, solids, cfg["filament_colour"], bed_area(cfg))}{HINT}</div><ul class="on">'
+                       + "".join(f"<li><b>{n}</b>{html.escape(name)}{f' × {c}' if c > 1 else ''}{DOT if n in doubtful else ''}</li>"
+                                 for (n, name), c in sorted(on.items())) + "</ul></figure>")
     cost = "<dd>-<small>No prices given</small></dd>"
     if costs:
         left = sorted({m for c in costs for m in c.unpriced})
-        note = f"Without {', '.join(left)}: no price given" if left else "In the currency of the prices given"
+        note = f"Without {', '.join(left)}: no price given" if left else "At the prices given"
         cost = f"<dd>{sum(c.total for c in costs):.2f}<small>{html.escape(note)}</small></dd>"
-    listed = "".join(f"<li>{WARNING}<p>{html.escape(line)}</p></li>" for line in risks)
-    warnings = f'<ul class="risks">{listed}</ul>' if listed else \
-        "<p>None found: no part likely to lift off the bed or fall over, and no large overhang with support off.</p>"
+    warnings = f'<ul class="risks">{"".join(risks)}</ul>' if risks else \
+        ("<p>None found. Only lifting off the bed, falling over and overhang with support off were looked at: see "
+         f'<a href="#unchecked">{"To check" if checker else "Not checked"}</a>.</p>')
     if support:
         told = []
         for text in support:
-            head, *lines = text.split("\n")
-            told.append(f"<li><details><summary>{html.escape(head)}</summary>"
-                        + "".join(f"<p>{html.escape(line.strip())}</p>" for line in lines) + "</details></li>" if lines
-                        else f"<li>{html.escape(head)}</li>")
-        warnings += f'<div class="support"><h3>Support</h3><ul>{"".join(told)}</ul></div>'
+            head, *lines = html.escape(text).split("\n")
+            told.append(f"<li>{head}{''.join(f'<p>{line.strip()}</p>' for line in lines)}</li>")
+        warnings += (f'<details class="support"><summary>Support, {held_grams:.1f} g in all</summary><ul>{"".join(told)}</ul></details>')
+    on_part = (" Where support stands on a part is read from the slice; whether that matters there is not checked."
+               if any(doubt.kind == "support" for plate in plates for made in plate.parts for doubt in made.doubts) else "")
+    seen = ('<p class="look">A quick look at the shapes, not measured against the slice. Each may print well.'
+            f'{on_part}</p><ul class="risks doubts">{"".join(doubts)}</ul>') if doubts else \
+        "<p>Nothing seen in a quick look at the shapes and at where support stands. That is no check of them.</p>"
+    label, pill, checks = "To check" if checker else "Not checked", "" if checker else PILL, len(UNCHECKED)
+    pieces = sum(row.count for row in rows.values())
     name = html.escape(out.stem)
     return f"""<!doctype html>
 <html lang="en">
@@ -688,18 +965,31 @@ def summary_html(out: Path, project: b.Project, plates: list[b.Sliced], prices: 
 <body>
 <header><div class="name">{ICON}<div><h1>{name}</h1>
 <p class="soft">{html.escape(cfg["printer_settings_id"])} · {html.escape(cfg["print_settings_id"].split(" @")[0])} · {html.escape(project.bed_type)}</p></div></div>
-<dl class="totals"><div><dt>Print time</dt><dd>{duration(sum(p.minutes for p in plates))}</dd></div>
+</header>
+<div class="glance"><dl class="totals"><div><dt>Print time</dt><dd>{duration(sum(p.minutes for p in plates))}</dd></div>
 <div><dt>Filament</dt><dd>{sum(p.grams for p in plates):.1f} g</dd></div>
-<div><dt>Cost</dt>{cost}</div></dl></header>
+<div><dt>Cost</dt>{cost}</div>
+<div><dt>Plates</dt><dd>{len(plates)}</dd></div>
+<div><dt>Parts</dt><dd><a href="#parts">{pieces}</a>{f"<small>{len(rows)} different</small>" if len(rows) < pieces else ""}</dd></div>
+<div><dt>Warnings</dt><dd><a class="{"bad" if risks else "good"}" href="#warnings">{len(risks)}</a></dd></div>
+<div><dt>Worth checking</dt><dd><a class="{"maybe" if doubts else "good"}" href="#doubts">{len(doubts)}</a></dd></div>
+<div><dt>{label}{pill}</dt><dd><a href="#unchecked">{checks}</a></dd></div></dl>
+{shares(plates, cfg)}</div>
 <main>
+<aside aria-label="Warnings and what is worth checking">
+<section id="warnings"><h2>Warnings</h2>{warnings}</section>
+<section id="doubts"><h2>Worth checking</h2>{seen}</section>
+{card(out, len(doubts))}
+</aside>
+<div class="board">
 <section><h2>Plates</h2><div class="plates{' one' if len(plates) == 1 else ''}">{"".join(figures)}</div></section>
-<section><h2>Parts</h2><table class="parts"><thead><tr><th scope="col">Part</th><th scope="col">Material</th><th scope="col">Walls</th>
-<th scope="col">Infill</th><th scope="col">Support</th><th scope="col">Brim</th></tr></thead>
-<tbody>{"".join(part_row(row, cfg) for row in rows.values())}</tbody></table></section>
-<section><h2>Warnings</h2>{warnings}</section>
-{unchecked(out)}
+<section id="parts"><h2>Parts</h2><p class="key"><small><b>Bold</b>: set for this part, other than the project's own setting</small></p><table class="parts"><thead><tr><th scope="col">Part</th><th scope="col">Plate</th><th scope="col">Material</th><th scope="col">Walls</th>
+<th scope="col">Infill</th><th scope="col">Support</th><th scope="col">Brim</th><th scope="col" class="why">Reason</th></tr></thead>
+{"".join(part_row(row, cfg) for row in rows.values())}</table></section>
+{unchecked(out, pieces, len(rows), len(plates), str(cfg["nozzle_diameter"][0]))}
+</div>
 </main>
-<script type="application/json" id="solids">{views(shown, cfg["filament_colour"], bed_area(cfg))}</script>
+<script type="application/json" id="solids">{views(shown, cfg["filament_colour"], bed_area(cfg), marks)}</script>
 <script>{VIEW}</script>
 </body>
 </html>
