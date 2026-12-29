@@ -8,6 +8,8 @@ weight of every plate. Bambu Studio's own command line writes, checks and slices
 command line writes 500 mm/s² acceleration, filament density 0 and a Cool Plate into the file; the skill flattens the
 system profiles first so it does not.
 
+![The summary page of a three-plate robot leg: print time, filament, cost and warning counts, bars of time by plate and filament by material, two plates in 3D with places worth checking circled, and the list of warnings beside them](docs/summary-page.png)
+
 Built for the **Bambu Lab P2S**; also builds and slices for every other printer and nozzle size Bambu Studio ships.
 Name the printer and the materials, and it finds the presets.
 
@@ -80,7 +82,7 @@ It is also listed on [Agensi](https://agensi.io/skills/make-a-bambu-studio-3mf-f
 
 Requirements:
 - Bambu Studio. Tested with 2.09.02 on macOS. On Linux, extract the AppImage with `--appimage-extract`.
-- Python 3.10+ with `numpy`.
+- Python 3.9+ with `numpy`.
 
 ## Use
 
@@ -185,6 +187,8 @@ the page does not name them then. `Part.role` is shown as the reason for a part'
 page by default, `--no-summary` leaves it out. The page is one file with nothing to fetch, so it can be sent along with
 the `.3mf`.
 
+![Plates of the summary page turned in 3D, then the Parts table with each part's settings and reason, and a chosen part marked in the table and in its plate](docs/summary-page.gif)
+
 Under the head stand the totals, the time by plate and the filament by material. On a screen 1100 px wide or more, the warnings and what is worth
 checking stand in a sidebar, which stays in view while the page scrolls if the window is tall enough for all of it. A list of more than five opens in place.
 Under the plates come every part's settings and what was not checked. On a narrower screen, and on paper, the warnings and what is worth checking come first. Choosing a part in a
@@ -206,6 +210,8 @@ where support stands on a part is read from the slice, not whether that face has
 | Support on the part | support stands on one of its faces |
 | Another side down | 1 cm² or more of faces turned down, a tenth of the surface or support of a fifth of the weight, and another side to stand on with half of that or less |
 
+![The fork chosen on the summary page: outlined in the 3D view with an amber ring at the place to check, and its entry under Worth checking highlighted](docs/summary-page-worth-checking.png)
+
 A build does not check whether the parts fit together, and the page says so. That check needs the parts' STL files in their
 assembled places. That is what the Pro edition adds:
 
@@ -225,8 +231,11 @@ assembled places. That is what the Pro edition adds:
 | Other ways to lay each part, compared | No | Yes |
 | Findings marked in a 3D view | No | Yes |
 
-Free is this repo, and "Make a Bambu Studio 3MF from STL Files" on Agensi. Pro is "Bambu Studio 3MF Pro: Make It and Check
-It Will Fit" on Agensi.
+Free is this repo, and ["Make a Bambu Studio 3MF from STL Files"](https://agensi.io/skills/make-a-bambu-studio-3mf-from-stl-files)
+on Agensi. Pro is ["Bambu Studio 3MF Pro: Make It and Check It Will Fit"](https://agensi.io/skills/bambu-studio-3mf-pro-make-it-and-check-it-will-fit)
+on Agensi.
+
+![The "Not checked on this project" section of the summary page: fit, thin walls, gaps and text, weakness across the layers and other ways to lay each part, above the Free and Pro feature table](docs/summary-page-not-checked.png)
 
 ### Printers and nozzles
 
@@ -274,9 +283,9 @@ The sources are in `agensi/`.
 
 ## Related
 
-[print-part-design](https://github.com/woolimi/print-part-design) comes before this skill: a browser 3D viewer for
-parts made in code, fit checks for servos and boards, and shape cleanup for printing. Its STL output is what
-`bambu-3mf` takes in.
+[partproof](https://github.com/woolimi/partproof) takes the parts of a SolidCraft design to a `.3mf`: it exports them
+as STL, shows them in a browser, checks that they go together and can be printed, and writes the project through
+`bambu-3mf`.
 
 ## License
 
