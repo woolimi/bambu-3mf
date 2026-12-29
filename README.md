@@ -289,5 +289,9 @@ as STL, shows them in a browser, checks that they go together and can be printed
 
 ## License
 
-MIT. The setting-key lists in `bambu3mf.py` follow BambuStudio's `PrintConfig` (AGPL-3.0) and name its options.
+[PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, hobby, research and other noncommercial use,
+including by charities, schools and government bodies. Commercial use, such as selling it or using it in a paid product
+or service, needs the author's permission.
+
+The setting-key lists in `bambu3mf.py` follow BambuStudio's `PrintConfig` (AGPL-3.0) and name its options.
 No BambuStudio code is included.

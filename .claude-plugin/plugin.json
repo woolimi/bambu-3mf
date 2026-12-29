@@ -5,7 +5,7 @@
   "author": { "name": "Woolim Park", "url": "https://github.com/woolimi" },
   "homepage": "https://github.com/woolimi/bambu-3mf",
   "repository": "https://github.com/woolimi/bambu-3mf",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "keywords": ["bambu-lab", "bambu-studio", "3mf", "3d-printing", "slicer", "p2s", "stl"],
   "skills": ["./"]
 }
