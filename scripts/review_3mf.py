@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Required Notice: Copyright (c) 2026 Woolim Park
+# PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
 """What a Bambu Studio project (.3mf) will print with, read the way the GUI reads it, and sliced that way.
 
 The GUI takes a project's process as its system preset plus the keys listed as changed, so that is what is

@@ -1,3 +1,5 @@
+# Required Notice: Copyright (c) 2026 Woolim Park
+# PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
 """One HTML page beside a project: what prints, on which plate, how each part is set and why, and what to look at.
 
     from summary_page import write_summary

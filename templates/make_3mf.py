@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Required Notice: Copyright (c) 2026 Woolim Park
+# PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
 """Bambu Studio P2S projects of this repo's prints (TODO(project): what each project holds, in a line or two).
 
 Each project is the P2S with its 0.20 mm Standard process and the keys set below, the Textured PEI plate, and

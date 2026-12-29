@@ -1,3 +1,5 @@
+# Required Notice: Copyright (c) 2026 Woolim Park
+# PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
 """Bambu Studio projects (.3mf) of parts made as STL, written by the studio's own command line.
 
 A project is a printer, a system process with the keys this project changes, its filaments, and its plates of
